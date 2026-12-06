@@ -30,6 +30,17 @@ public class StoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SaveAsync_DeletesAndWritesInOneCall()
+    {
+        await _store.SetAsync([new Translation("Old", "en", "x"), new Translation("Keep", "en", "y")]);
+
+        await _store.SaveAsync([new Translation("New", "en", "z")], [("Old", "en")]);
+
+        var keys = (await _store.GetAllAsync()).Select(t => t.Key).Order().ToArray();
+        Assert.Equal(new[] { "Keep", "New" }, keys);
+    }
+
+    [Fact]
     public async Task InitializeAsync_CalledTwice_IsIdempotent()
     {
         await _store.InitializeAsync();
@@ -222,6 +233,27 @@ public class StoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Delete_CultureInAnotherCase_RemovesRow()
+    {
+        await _store.SetAsync([new Translation("Hello", "pl-pl", "Cześć")]);
+
+        await _store.DeleteAsync([("Hello", "pl-PL")]);
+
+        Assert.Empty(await _store.GetAllAsync());
+    }
+
+    [Fact]
+    public async Task Set_CultureInAnotherCase_ReplacesRow()
+    {
+        await _store.SetAsync([new Translation("Hello", "pl-pl", "Old")]);
+
+        await _store.SetAsync([new Translation("Hello", "pl-PL", "New")]);
+
+        var row = Assert.Single(await _store.GetAllAsync());
+        Assert.Equal(("pl-PL", "New"), (row.Culture, row.Value));
+    }
+
+    [Fact]
     public async Task InitializeAsync_CreatesCulturesTable()
     {
         await _store.AddSupportedCultureAsync("fr");
@@ -301,6 +333,27 @@ public class StoreTests : IAsyncLifetime
 
         var result = await freshStore.GetSupportedCulturesAsync();
         Assert.DoesNotContain("fr", result);
+    }
+
+    [Fact]
+    public async Task RemoveSupportedCulture_IsRememberedAsRemoved()
+    {
+        await _store.RemoveSupportedCultureAsync("pl");
+
+        var freshStore = new Store(_fixture.ConnectionString);
+        await freshStore.InitializeAsync();
+
+        Assert.Equal(["pl"], await freshStore.GetRemovedCulturesAsync());
+    }
+
+    [Fact]
+    public async Task AddSupportedCulture_ForgetsTheRemovalIgnoringCase()
+    {
+        await _store.RemoveSupportedCultureAsync("pl-PL");
+
+        await _store.AddSupportedCultureAsync("pl-pl");
+
+        Assert.Empty(await _store.GetRemovedCulturesAsync());
     }
 
     [Fact]

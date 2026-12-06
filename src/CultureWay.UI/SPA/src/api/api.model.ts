@@ -4,6 +4,19 @@ export interface TranslationDto {
   value: string;
   hasExternalDefault: boolean;
   externalDefaultValue: string | null;
+  /** The value the language falls back to without one of its own: from a parent language or the neutral .resx file. */
+  inheritedValue: string | null;
+  /** The language of inheritedValue, or '' for the neutral .resx file. */
+  inheritedFrom: string | null;
+  /** The language has no value of its own: the pair only carries inheritedValue and counts as missing. */
+  isInherited: boolean;
+}
+
+/** The value of a pair as the editor showed it before the change; null when there was none. */
+export interface ExpectedValueDto {
+  key: string;
+  culture: string;
+  value: string | null;
 }
 
 export interface CultureDto {

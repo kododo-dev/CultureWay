@@ -5,23 +5,24 @@ namespace Kododo.CultureWay.UI.API.SetDefaultCulture;
 
 internal sealed class SetDefaultCultureHandler(
     IStore store,
-    CultureWayOptions options) : IRequestHandler<SetDefaultCulture>
+    CultureWayOptions options,
+    EditorWriteLock writeLock) : IRequestHandler<SetDefaultCulture>
 {
     public async Task HandleAsync(SetDefaultCulture request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Culture))
             throw RequestException.Invalid("culture", "Culture code must not be empty.");
 
-        var match = Array.Find(options.SupportedCultures,
-            c => string.Equals(c, request.Culture, StringComparison.OrdinalIgnoreCase));
+        using (await writeLock.EnterAsync(cancellationToken))
+        {
+            var match = options.FindCulture(request.Culture)
+                ?? throw RequestException.NotFound($"Culture '{request.Culture}' is not supported.");
 
-        if (match is null)
-            throw RequestException.NotFound($"Culture '{request.Culture}' is not supported.");
+            if (options.IsDefaultCulture(match))
+                return;
 
-        if (string.Equals(match, options.DefaultCulture, StringComparison.OrdinalIgnoreCase))
-            return;
-
-        options.DefaultCulture = match;
-        await store.SetDefaultCultureAsync(match, cancellationToken);
+            await store.SetDefaultCultureAsync(match, cancellationToken);
+            options.DefaultCulture = match;
+        }
     }
 }

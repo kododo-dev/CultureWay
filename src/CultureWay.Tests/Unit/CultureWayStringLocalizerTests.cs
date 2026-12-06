@@ -1,6 +1,7 @@
 using System.Globalization;
 using Kododo.CultureWay.Core.Model;
 using Kododo.CultureWay.Localization;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Kododo.CultureWay.Tests.Unit;
@@ -10,7 +11,8 @@ public class CultureWayStringLocalizerTests
     private static CultureWayStringLocalizer MakeLocalizer(
         IEnumerable<Translation> translations,
         string[] supportedCultures,
-        string defaultCulture = "en")
+        string defaultCulture = "en",
+        ILogger? logger = null)
     {
         var cache = new TranslationCache();
         cache.Load(translations);
@@ -19,7 +21,7 @@ public class CultureWayStringLocalizerTests
             SupportedCultures = supportedCultures,
             DefaultCulture     = defaultCulture,
         };
-        return new CultureWayStringLocalizer(cache, options);
+        return new CultureWayStringLocalizer(cache, options, logger: logger);
     }
 
     [Fact]
@@ -145,6 +147,81 @@ public class CultureWayStringLocalizerTests
         Assert.True(localizer["Key {0}", "x"].ResourceNotFound);
     }
 
+    [Theory]
+    [InlineData("Hello {name}")]
+    [InlineData("100% {")]
+    public void Indexer_ValueThatIsNotAFormatString_IsReturnedAsItIs(string value)
+    {
+        var localizer = MakeLocalizer([new Translation("Greeting", "en", value)], ["en"]);
+
+        using var _ = SetUICulture("en");
+
+        Assert.Equal(value, localizer["Greeting"].Value);
+        Assert.Equal(value, localizer["Greeting", []].Value);
+    }
+
+    [Fact]
+    public void IndexerWithEmptyArgs_UnescapesBraces()
+    {
+        var localizer = MakeLocalizer([new Translation("Json", "en", "{{0}} and {{name}}")], ["en"]);
+
+        using var _ = SetUICulture("en");
+
+        // The plain indexer returns the value as stored; the one with arguments formats it, even with none.
+        Assert.Equal("{{0}} and {{name}}", localizer["Json"].Value);
+        Assert.Equal("{0} and {name}", localizer["Json", []].Value);
+    }
+
+    [Fact]
+    public void IndexerWithEmptyArgs_InvalidFormat_ReturnsValueAsItIs()
+    {
+        var localizer = MakeLocalizer([new Translation("Json", "en", "{0} and {name}")], ["en"]);
+
+        using var _ = SetUICulture("en");
+
+        Assert.Equal("{0} and {name}", localizer["Json", []].Value);
+    }
+
+    [Fact]
+    public void IndexerWithArgs_InvalidFormat_ReturnsValueAsItIs()
+    {
+        var localizer = MakeLocalizer([new Translation("Greeting", "en", "Hello {name}")], ["en"]);
+
+        using var _ = SetUICulture("en");
+
+        var result = localizer["Greeting", "Alice"];
+        Assert.Equal("Hello {name}", result.Value);
+        Assert.False(result.ResourceNotFound);
+    }
+
+    [Fact]
+    public void IndexerWithArgs_InvalidFormat_LogsAWarningOnce()
+    {
+        var logger = new ListLogger();
+        var localizer = MakeLocalizer([new Translation("Greeting", "en", "Hello {name}")], ["en"], logger: logger);
+
+        using var culture = SetUICulture("en");
+
+        _ = localizer["Greeting", "Alice"];
+        _ = localizer["Greeting", "Bob"];
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Greeting", entry.Message);
+    }
+
+    [Fact]
+    public void IndexerWithArgs_NotFoundAndKeyIsNotAFormatString_ReturnsKey()
+    {
+        var localizer = MakeLocalizer([], ["en"]);
+
+        using var _ = SetUICulture("en");
+
+        var result = localizer["Hello {name}", "Alice"];
+        Assert.Equal("Hello {name}", result.Value);
+        Assert.True(result.ResourceNotFound);
+    }
+
     [Fact]
     public void GetAllStrings_IncludeParentFalse_ReturnsOnlyCurrentCulture()
     {
@@ -192,5 +269,16 @@ public class CultureWayStringLocalizerTests
     private sealed class DelegateDisposable(Action dispose) : IDisposable
     {
         public void Dispose() => dispose();
+    }
+
+    private sealed class ListLogger : ILogger
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
     }
 }

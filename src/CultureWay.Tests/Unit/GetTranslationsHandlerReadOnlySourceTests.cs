@@ -25,7 +25,7 @@ public class GetTranslationsHandlerReadOnlySourceTests
     }
 
     private static Task<TranslationDto[]> Handle(IStore store, params IReadOnlySource[] sources)
-        => new GetTranslationsHandler(store, sources).HandleAsync(new GetTranslations(), CancellationToken.None);
+        => new GetTranslationsHandler(store, sources, new CultureWayOptions { SupportedCultures = ["en", "pl", "de"] }).HandleAsync(new GetTranslations(), CancellationToken.None);
 
     [Fact]
     public async Task Handle_KeyOnlyInSource_ReturnedAsExternalDefault()

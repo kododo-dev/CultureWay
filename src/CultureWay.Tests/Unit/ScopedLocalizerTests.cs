@@ -29,8 +29,6 @@ public class ScopedLocalizerTests
         return (new CultureWayStringLocalizerFactory(cache, options), options);
     }
 
-    // ── Scope of a type ──────────────────────────────────────────────────────
-
     [Fact]
     public void DefaultScopeOf_IsTheShortTypeName()
         => Assert.Equal("CheckoutPage", CultureWayOptions.DefaultScopeOf(typeof(CheckoutPage)));
@@ -46,8 +44,6 @@ public class ScopedLocalizerTests
     [Fact]
     public void DefaultScopeOf_EmptyAttribute_MeansUnscoped()
         => Assert.Equal("", CultureWayOptions.DefaultScopeOf(typeof(SharedResources)));
-
-    // ── Lookup ───────────────────────────────────────────────────────────────
 
     [Fact]
     public void Lookup_ReadsTheScopedKey()
@@ -157,8 +153,6 @@ public class ScopedLocalizerTests
         Assert.Equal("Pay now", factory.Create(typeof(CheckoutPage))["Pay"].Value);
     }
 
-    // ── Factory ──────────────────────────────────────────────────────────────
-
     [Fact]
     public void Create_SameScope_ReturnsTheSameLocalizer()
     {
@@ -179,8 +173,6 @@ public class ScopedLocalizerTests
         Assert.Equal("Home", localizer["Title"].Value);
     }
 
-    // ── GetAllStrings ────────────────────────────────────────────────────────
-
     [Fact]
     public void GetAllStrings_ReturnsTheScopesKeysWithoutThePrefix()
     {
@@ -198,8 +190,6 @@ public class ScopedLocalizerTests
 
         Assert.Equal(new Dictionary<string, string> { ["Pay"] = "Pay now", ["Cancel"] = "Cancel order" }, all);
     }
-
-    // ── Registration ─────────────────────────────────────────────────────────
 
     [Fact]
     public void TypedLocalizer_FromTheContainer_UsesTheTypesScope()

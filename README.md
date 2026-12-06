@@ -56,7 +56,7 @@ Then use localization as usual:
 app.MapGet("/", (IStringLocalizer<Program> l) => l["Title"].Value); // Program.Title, then Title
 ```
 
-`InitializeCultureWayAsync` creates the database schema, loads the translations into the cache and restores languages added at runtime.
+`InitializeCultureWayAsync` creates the database schema, restores the languages added or deleted at runtime and the default language chosen in the editor, and then loads the translations and the `.resx` defaults into the cache.
 
 ## Keys and scopes
 
@@ -83,7 +83,7 @@ Localizers created from a base name instead of a type, such as `IViewLocalizer`,
 
 ## Languages
 
-Languages can be added, deleted and set as default from the UI, and the store keeps them across restarts. Each browser can also hide languages it doesn't need. That only affects which columns the editor shows and is remembered in the browser's local storage.
+Languages can be added, deleted and set as default from the UI, and the store keeps them across restarts. A language deleted in the UI stays deleted even if `SupportedCultures` in the code lists it, until it is added again in the UI. The default language is never left out. At startup such a language is skipped and logged at the Information level ("The language ... is configured but was deleted in the editor"), so a language missing from the editor can be traced back. Each browser can also hide languages it doesn't need. That only affects which columns the editor shows and is remembered in the browser's local storage.
 
 Cultures added at runtime are also registered in ASP.NET Core's `RequestLocalizationOptions`, so the request localization middleware picks them up without a restart.
 
@@ -102,20 +102,36 @@ builder.Services.AddCultureWay(x =>
 
 `UseResources<T>()` finds the files with the same naming convention as `IStringLocalizer<T>` and prefixes their keys with the scope of `T` (`SharedResources.Title`), which is where `IStringLocalizer<T>` looks them up. Pass `prefix: ""` to use the raw keys or any other string to choose your own.
 
-A key that comes from `.resx` can't be deleted. You can override its value, and later reset it to the value from the resource file.
+`IStringLocalizer` reads a value from the resource files when the store has none for that key and language. A key that comes from `.resx` can't be deleted. You can override its value, and later reset it to the value from the resource file.
+
+`IStringLocalizer` follows the files as `ResourceManager` does. For a user of `zh-TW` it tries `SharedResources.zh-TW.resx`, `SharedResources.zh-Hant.resx`, `SharedResources.zh.resx` and then the neutral `SharedResources.resx`. A value saved in the editor for a language comes before the file of that language, so a Polish value saved in the editor is also shown to `pl-PL` users who have no value of their own. After the neutral file comes the default language: first a value saved for it in the editor, then its files. A value saved for the default language therefore doesn't replace a text from the user's own `.resx` file or from the neutral file.
+
+Two differences from `ResourceManager`. Only the files of the languages in `SupportedCultures` and of their parent languages are read: with `pl` supported, a `pl-PL` user gets `SharedResources.pl.resx` even when a `SharedResources.pl-PL.resx` exists, so add `pl-PL` to the languages to use its file. And a key found only in the files of the default language is shown in that language to users of the other languages, where `ResourceManager` would return the name of the key.
+
+The editor shows the value of a language's own file (`SharedResources.pl.resx` for `pl`) as its default. A value the language only inherits, from a parent language or from the neutral file, is shown as a hint in an empty cell, with the place it comes from, and counts as missing. It is also missing in the counts, in "Only missing" and in an export of missing values. To accept the inherited text as a translation, type it or use the link under the cell; it is then saved as the language's own value.
+
+SDK projects don't set `<NeutralLanguage>`, and then the neutral file belongs to no language: with `SharedResources.resx` in English, `SharedResources.pl.resx` and languages `pl` and `en`, every English text is inherited and missing for `en`. Set `<NeutralLanguage>en</NeutralLanguage>` in the project file (`[assembly: NeutralResourcesLanguage("en")]`), and the neutral file becomes the own file of `en`, as it is for `ResourceManager`.
+
+A value equal to the value of the language's own `.resx` file is not stored, so the key keeps following the file. When the store already has a different value for that key and language, it is deleted. The same rule applies to a value typed in the editor and to one from an imported file. A value equal to an inherited text is stored, as it marks the text as translated for that language. A cell that shows the `.resx` value can't be cleared: an empty cell stands for that value, and clearing an overridden value brings it back. The editor doesn't save an empty value, and an import skips one, as it does an empty Excel cell.
+
+`IStringLocalizer` uses the values read at startup, and reads the files again when a language is added or deleted in the editor. It reads the files of the supported languages, of their parent languages and the neutral file. The editor always shows the current files. If reading the files fails, `InitializeCultureWayAsync` throws and the app doesn't start.
 
 ## Import and export
 
 The editor exports and imports translations in two formats:
 
-- **JSON**: one language per file, as a flat object (`{"Checkout.Pay": "Pay now"}`). Keys stay flat because `Checkout.Pay` and `Checkout.Pay.Tooltip` can both exist, which a nested object can't hold.
-- **Excel (.xlsx)**: a `key` column followed by one column per language, e.g. `key | en | pl`.
+- JSON: one language per file, as a flat object (`{"Checkout.Pay": "Pay now"}`). Keys stay flat because `Checkout.Pay` and `Checkout.Pay.Tooltip` can both exist, which a nested object can't hold.
+- Excel (.xlsx): a `key` column followed by one column per language, e.g. `key | en | pl`.
 
 An export can be limited to a namespace, or to the keys that have no value in one language, which is handy for sending work to a translator.
 
-An import shows what it would change before anything is written. It adds and updates values and never deletes: keys missing from the file stay as they are. It can also add only missing values and leave existing ones alone. Rows it can't use and columns for languages the editor doesn't serve are listed and skipped. All changes are saved in one store call.
+An import shows what it would change before anything is written. It adds and updates values and never deletes keys: keys missing from the file stay as they are. A value equal to the `.resx` value removes the stored value instead of saving a copy (see [`.resx` files](#resx-files)). It can also add only missing values and leave existing ones alone. Rows it can't use and columns for languages the editor doesn't serve are listed and skipped. All changes are saved in one store call.
 
-Everyone who can open the editor may import unless you set `CanImport` (see below). Files are limited to 5 MB; change it with `MaxImportBytes`.
+Everyone who can open the editor may import unless you set `CanImport` (see below). Files are limited to 5 MB; change it with `MaxImportBytes`. An Excel file may unpack to at most 30 times that size and have at most 100,000 rows and 200 columns.
+
+## Saving
+
+A save sends only the values changed on the page, each with the value the page showed before. If someone else saved one of them in the meantime, nothing is saved. The editor then loads their changes and keeps yours on top: values you didn't edit take the new ones, and a value both of you changed keeps your version, is marked, and shows theirs with an option to use it. Save again to finish. While a save runs, the table can't be edited. Clearing a value deletes it for that language.
 
 ## Security
 
@@ -179,7 +195,11 @@ The shell remembers the theme and the language in `localStorage` (`way-shell:the
 
 Implement `IStore` from `Kododo.CultureWay.Core` and register it before `AddCultureWay`. A minimal store needs `InitializeAsync`, `GetAllAsync`, `SetAsync` and `DeleteAsync`.
 
-The members that deal with languages (`GetSupportedCulturesAsync`, `AddSupportedCultureAsync`, `RemoveSupportedCultureAsync`, `GetDefaultCultureAsync`, `SetDefaultCultureAsync`) have default implementations that do nothing. Override them if you want languages changed in the UI to survive a restart.
+The members that deal with languages (`GetSupportedCulturesAsync`, `AddSupportedCultureAsync`, `RemoveSupportedCultureAsync`, `GetRemovedCulturesAsync`, `GetDefaultCultureAsync`, `SetDefaultCultureAsync`) have default implementations that do nothing. Override them if you want languages changed in the UI to survive a restart. `RemoveSupportedCultureAsync` should also remember the language for `GetRemovedCulturesAsync`, and `AddSupportedCultureAsync` should forget it, so a language from the configuration stays deleted. The PostgreSQL store keeps them in the `cultureway.removed_cultures` table, created at startup.
+
+A store that wraps another one (for example to record history) must pass on every member, including `SaveAsync` and `GetRemovedCulturesAsync`; a member left out runs its default implementation.
+
+`SaveAsync` gets the deletes and the writes of one save in the editor. By default it calls `DeleteAsync` and then `SetAsync`; override it to run both in one transaction, as the PostgreSQL store does.
 
 ## Running the demo
 
@@ -199,6 +219,8 @@ cd ../../..
 dotnet test src/CultureWay.Tests
 dotnet test src/CultureWay.PostgreSQL.Tests  # needs Docker (Testcontainers)
 ```
+
+To build against the WayShell sources checked out next to this repository (`../WayShell`), add `-p:UseLocalWayShell=true` to the `dotnet` commands.
 
 ## License
 

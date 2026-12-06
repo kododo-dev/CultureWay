@@ -33,11 +33,12 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
 
-      - name: Lint and build SPA
+      - name: Lint, test and build SPA
         working-directory: src/CultureWay.UI/SPA
         run: |
           npm ci
           npm run lint
+          npm test
           npm run build
 
       # Publishing is gated on the full test suite (PostgreSQL tests use Testcontainers; Docker is available on ubuntu-latest).

@@ -1,32 +1,45 @@
 using Kododo.CultureWay.Core.Store;
+using Kododo.CultureWay.Localization;
 
 namespace Kododo.CultureWay.UI.ImportExport;
 
 /// <summary>
-/// The values the editor shows: the store's, falling back to the read-only sources' defaults
-/// (for example .resx files) for keys the store does not override.
+/// The values the editor shows: the store's, falling back to the language's own read-only file
+/// (for example <c>Foo.pl.resx</c>) for keys the store does not override.
 /// </summary>
 internal sealed class TranslationSnapshot
 {
     private readonly Dictionary<(string Key, string Culture), string> _values;
+    private readonly Dictionary<(string Key, string Culture), string> _defaults;
 
-    private TranslationSnapshot(Dictionary<(string Key, string Culture), string> values) => _values = values;
+    private TranslationSnapshot(
+        Dictionary<(string Key, string Culture), string> values,
+        Dictionary<(string Key, string Culture), string> defaults)
+    {
+        _values = values;
+        _defaults = defaults;
+    }
 
     public static async Task<TranslationSnapshot> LoadAsync(
         IStore store,
         IEnumerable<IReadOnlySource> readOnlySources,
         CancellationToken cancellationToken)
     {
-        var values = new Dictionary<(string Key, string Culture), string>(KeyCultureComparer.Instance);
+        var values = new Dictionary<(string Key, string Culture), string>(TranslationKeyComparer.Instance);
 
         foreach (var t in await store.GetAllAsync(cancellationToken))
             values[(t.Key, t.Culture)] = t.Value;
 
-        foreach (var source in readOnlySources)
-        foreach (var t in await source.GetDefaultsAsync(cancellationToken))
-            values.TryAdd((t.Key, t.Culture), t.Value);
+        // The files of parent cultures and the neutral file ("") bring their keys; a language only gets the value of its
+        // own file, so a value it inherits counts as missing, as in the editor.
+        var defaults = new Dictionary<(string Key, string Culture), string>(TranslationKeyComparer.Instance);
+        foreach (var t in await FallbackCultures.ReadFilesAsync(readOnlySources, cancellationToken))
+        {
+            if (defaults.TryAdd((t.Key, t.Culture), t.Value))
+                values.TryAdd((t.Key, t.Culture), t.Value);
+        }
 
-        return new TranslationSnapshot(values);
+        return new TranslationSnapshot(values, defaults);
     }
 
     public IEnumerable<string> Keys => _values.Keys
@@ -35,6 +48,9 @@ internal sealed class TranslationSnapshot
         .OrderBy(k => k, StringComparer.OrdinalIgnoreCase);
 
     public string? Get(string key, string culture) => _values.GetValueOrDefault((key, culture));
+
+    /// <summary>The read-only default (for example from a .resx file), or <c>null</c> when no source has one.</summary>
+    public string? GetDefault(string key, string culture) => _defaults.GetValueOrDefault((key, culture));
 
     /// <summary>
     /// Whether a key falls under a namespace as the editor's side menu selects it: <c>null</c> is
@@ -53,17 +69,5 @@ internal sealed class TranslationSnapshot
             return keyNamespace.Length == 0;
 
         return keyNamespace == ns || keyNamespace.StartsWith(ns + ".", StringComparison.Ordinal);
-    }
-
-    private sealed class KeyCultureComparer : IEqualityComparer<(string Key, string Culture)>
-    {
-        public static readonly KeyCultureComparer Instance = new();
-
-        public bool Equals((string Key, string Culture) x, (string Key, string Culture) y) =>
-            string.Equals(x.Key, y.Key, StringComparison.Ordinal) &&
-            string.Equals(x.Culture, y.Culture, StringComparison.OrdinalIgnoreCase);
-
-        public int GetHashCode((string Key, string Culture) obj) =>
-            HashCode.Combine(obj.Key, obj.Culture.ToLowerInvariant());
     }
 }

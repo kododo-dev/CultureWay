@@ -26,6 +26,17 @@ public class CultureWayOptions
     /// </summary>
     public bool FallBackToUnscopedKeys { get; set; } = true;
 
+    /// <summary>The supported culture spelled as configured, matched ignoring case; <c>null</c> when it is not supported.</summary>
+    internal string? FindCulture(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return null;
+        var trimmed = code.Trim();
+        return Array.Find(SupportedCultures, c => string.Equals(c, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal bool IsDefaultCulture(string code) => string.Equals(code, DefaultCulture, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// The scope set by <see cref="LocalizationScopeAttribute"/>, or else the type's short name without the
     /// generic arity: <c>CheckoutPage</c> for <c>Shop.Pages.CheckoutPage</c>.

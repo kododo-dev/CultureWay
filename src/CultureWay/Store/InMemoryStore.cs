@@ -8,6 +8,7 @@ internal sealed class InMemoryStore : IStore
 {
     private readonly ConcurrentDictionary<(string Key, string Culture), Translation> _store = new();
     private readonly ConcurrentDictionary<string, byte> _cultures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _removedCultures = new(StringComparer.OrdinalIgnoreCase);
     private string? _defaultCulture;
 
     public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -37,14 +38,19 @@ internal sealed class InMemoryStore : IStore
     public Task AddSupportedCultureAsync(string culture, CancellationToken cancellationToken = default)
     {
         _cultures[culture] = 0;
+        _removedCultures.TryRemove(culture, out _);
         return Task.CompletedTask;
     }
 
     public Task RemoveSupportedCultureAsync(string culture, CancellationToken cancellationToken = default)
     {
         _cultures.TryRemove(culture, out _);
+        _removedCultures[culture] = 0;
         return Task.CompletedTask;
     }
+
+    public Task<IReadOnlyList<string>> GetRemovedCulturesAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<string>>(_removedCultures.Keys.ToList());
 
     public Task<string?> GetDefaultCultureAsync(CancellationToken cancellationToken = default)
         => Task.FromResult(_defaultCulture);

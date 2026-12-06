@@ -178,8 +178,6 @@ public class PostgresApiTests : IAsyncLifetime
         Assert.DoesNotContain(translations, t => t.Key == "ToDelete");
     }
 
-    // ── helpers ────────────────────────────────────────────────────────
-
     private async Task<TranslationResponse[]> FetchTranslations()
     {
         var response = await _client.PostAsJsonAsync("/translations/api/GetTranslations", new { });

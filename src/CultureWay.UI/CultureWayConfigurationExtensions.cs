@@ -1,3 +1,5 @@
+using Kododo.CultureWay.Core.Store;
+using Kododo.CultureWay.Localization;
 using Kododo.CultureWay.UI.ImportExport;
 using Kododo.Reiho.AspNetCore.API;
 using Kododo.Way.Shell;
@@ -26,7 +28,7 @@ public static class CultureWayConfigurationExtensions
     /// <code>
     /// x.AddEditor(editor =>
     /// {
-    ///     editor.Title = "My app";
+    ///     editor.CanImport = ctx => ctx.User.IsInRole("Admin");
     ///     editor.CanManageCultures = ctx => ctx.User.IsInRole("Admin");
     /// });
     /// </code>
@@ -38,12 +40,14 @@ public static class CultureWayConfigurationExtensions
         var editorOptions = new EditorOptions();
         configure(editorOptions);
 
-        // Guarantees IOptions<RequestLocalizationOptions> resolves (as a harmless default
-        // instance) even for hosts that never call AddRequestLocalization themselves, so
-        // AddCultureHandler can always sync newly-added cultures into it.
+        // IOptions<RequestLocalizationOptions> must resolve even when the host never calls
+        // AddRequestLocalization, because the culture handlers sync into it.
         configuration.Services.AddOptions();
         configuration.Services.AddHttpContextAccessor();
         configuration.Services.AddSingleton(editorOptions);
+        configuration.Services.AddSingleton<EditorWriteLock>();
+        configuration.Services.AddSingleton(sp => new EditorWriter(
+            sp.GetRequiredService<IStore>(), sp.GetRequiredService<TranslationCache>(), sp.GetRequiredService<EditorWriteLock>()));
         configuration.Services.AddScoped<ImportPlanner>();
         configuration.Services.AddRequestHandlers(typeof(CultureWayConfigurationExtensions).Assembly);
 

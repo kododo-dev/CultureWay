@@ -68,7 +68,7 @@ public class ImportExportApiTests
         }
     }
 
-    private static async Task<App> StartAsync(Action<EditorOptions>? configure = null)
+    private static async Task<App> StartAsync(Action<EditorOptions>? configure = null, IReadOnlySource? source = null)
     {
         var store = new CountingStore();
         await store.SetAsync(Seed);
@@ -81,6 +81,8 @@ public class ImportExportApiTests
             x.Options.SupportedCultures = ["en", "pl", "de"];
             x.Options.DefaultCulture    = "en";
             x.AddEditor(configure ?? (_ => { }));
+            if (source is not null)
+                x.Services.AddSingleton(source);
         });
 
         var app = builder.Build();
@@ -119,8 +121,6 @@ public class ImportExportApiTests
 
     private static byte[] Xlsx(string[] cultures, params (string Key, Dictionary<string, string> Values)[] rows) =>
         TranslationFiles.WriteXlsx(cultures, rows.Select(r => (r.Key, (IReadOnlyDictionary<string, string>)r.Values)));
-
-    // ── Export ─────────────────────────────────────────────────────────
 
     [Fact]
     public async Task ExportJson_IsFlatSortedAndLeavesOutKeysWithoutAValue()
@@ -207,8 +207,6 @@ public class ImportExportApiTests
         Assert.Empty(file.ContentBase64);
     }
 
-    // ── Preview ────────────────────────────────────────────────────────
-
     [Fact]
     public async Task PreviewJson_ReportsAddedChangedAndUnchanged_WithoutWriting()
     {
@@ -240,6 +238,19 @@ public class ImportExportApiTests
         Assert.Equal("Title", Assert.Single(preview.Changes).Key);
         Assert.Equivalent(new[] { "Checkout", "Count", "Empty" }, preview.Problems.Select(p => p.Location), strict: true);
         Assert.Contains("Nested objects", preview.Problems.Single(p => p.Location == "Checkout").Reason);
+    }
+
+    [Fact]
+    public async Task PreviewJson_SkipsAnEmptyKey()
+    {
+        await using var app = await StartAsync();
+
+        var preview = await Call<ImportPreviewDto>(app.Client, "PreviewImport", Import("en.json", Json("""
+            { "": "Nothing", "Title": "Store" }
+            """), culture: "en"));
+
+        Assert.Equal("Title", Assert.Single(preview.Changes).Key);
+        Assert.Equal("The key is empty.", Assert.Single(preview.Problems).Reason);
     }
 
     [Fact]
@@ -336,6 +347,19 @@ public class ImportExportApiTests
     }
 
     [Fact]
+    public async Task Apply_ReadsTheFileBeforeWaitingForOtherWrites()
+    {
+        await using var app = await StartAsync();
+        // Another write holds the lock: a file that cannot be read is turned down without waiting for it.
+        using var held = await app.Web.Services.GetRequiredService<EditorWriteLock>().EnterAsync(CancellationToken.None);
+
+        var result = await Call<ImportResultDto>(app.Client, "ApplyImport", Import("t.xlsx", Json("not a workbook")))
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Contains("not a readable Excel workbook", result.Error);
+    }
+
+    [Fact]
     public async Task Preview_LargerThanTheLimit_IsAnError()
     {
         await using var app = await StartAsync(o => o.MaxImportBytes = 100);
@@ -345,8 +369,6 @@ public class ImportExportApiTests
 
         Assert.Equal("The file is larger than 0.1 KB.", preview.Error);
     }
-
-    // ── Apply ──────────────────────────────────────────────────────────
 
     [Fact]
     public async Task Apply_WritesEveryChangeInOneStoreCall()
@@ -389,6 +411,67 @@ public class ImportExportApiTests
         Assert.Equal(0, app.Store.SetCalls);
     }
 
+    /// <summary>A read-only source (as .resx files) with a default for Common.Save and Title in Polish.</summary>
+    private sealed class PolishDefaults : IReadOnlySource
+    {
+        public Task<IReadOnlyList<Translation>> GetDefaultsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Translation>>(
+            [
+                new Translation("Common.Save", "pl", "Zapisz (resx)"),
+                new Translation("Title", "pl", "Sklep (resx)"),
+            ]);
+    }
+
+    [Fact]
+    public async Task Apply_ValueEqualToTheDefault_DeletesTheStoreValue()
+    {
+        await using var app = await StartAsync(source: new PolishDefaults());
+        var content = Json("""{ "Common.Save": "Zapisz (resx)", "Checkout.Pay": "Zapłać teraz" }""");
+
+        var preview = await Call<ImportPreviewDto>(app.Client, "PreviewImport", Import("pl.json", content, "pl"));
+        var result = await Call<ImportResultDto>(app.Client, "ApplyImport", Import("pl.json", content, "pl"));
+
+        Assert.Contains(new ImportChangeDto("Common.Save", "pl", "Zapisz", "Zapisz (resx)"), preview.Changes);
+        Assert.Equal(new ImportResultDto(null, Added: 0, Updated: 2), result);
+        var all = await app.Store.GetAllAsync();
+        Assert.DoesNotContain(all, t => t.Key == "Common.Save" && t.Culture == "pl");
+        Assert.Contains(new Translation("Checkout.Pay", "pl", "Zapłać teraz"), all);
+
+        var translations = await Call<TranslationDto[]>(app.Client, "GetTranslations", new { });
+        var save = Assert.Single(translations, t => t.Key == "Common.Save" && t.Culture == "pl");
+        Assert.Equal("Zapisz (resx)", save.Value);
+        Assert.True(save.HasExternalDefault);
+    }
+
+    [Fact]
+    public async Task Apply_ValueEqualToTheDefaultWithoutAStoreValue_IsUnchanged()
+    {
+        await using var app = await StartAsync(source: new PolishDefaults());
+
+        var result = await Call<ImportResultDto>(app.Client, "ApplyImport", Import("pl.json", Json("""{ "Title": "Sklep (resx)" }"""), "pl"));
+
+        Assert.Equal(new ImportResultDto(null, 0, 0), result);
+        Assert.Equal(0, app.Store.SetCalls);
+        Assert.DoesNotContain(await app.Store.GetAllAsync(), t => t.Key == "Title" && t.Culture == "pl");
+    }
+
+    [Fact]
+    public async Task Apply_BlankValues_AreSkipped()
+    {
+        await using var app = await StartAsync(source: new PolishDefaults());
+        var content = Json("""{ "Title": "", "Common.Save": "  ", "Checkout.Pay": "Zapłać teraz" }""");
+
+        var preview = await Call<ImportPreviewDto>(app.Client, "PreviewImport", Import("pl.json", content, "pl"));
+        var result = await Call<ImportResultDto>(app.Client, "ApplyImport", Import("pl.json", content, "pl"));
+
+        // A blank value would hide the .resx default and could not be saved away in the editor.
+        Assert.Equal("Checkout.Pay", Assert.Single(preview.Changes).Key);
+        Assert.Equal(new ImportResultDto(null, Added: 0, Updated: 1), result);
+        var all = await app.Store.GetAllAsync();
+        Assert.DoesNotContain(all, t => t.Key == "Title" && t.Culture == "pl");
+        Assert.Contains(new Translation("Common.Save", "pl", "Zapisz"), all);
+    }
+
     [Fact]
     public async Task Apply_IsServedByTheEditorRightAway()
     {
@@ -399,8 +482,6 @@ public class ImportExportApiTests
 
         Assert.Contains(translations, t => t.Key == "Title" && t.Culture == "de" && t.Value == "Laden");
     }
-
-    // ── Permission ─────────────────────────────────────────────────────
 
     private static bool IsEditor(HttpContext ctx) => ctx.Request.Headers["X-Role"] == "Editor";
 

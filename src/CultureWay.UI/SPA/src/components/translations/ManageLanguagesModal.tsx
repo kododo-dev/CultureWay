@@ -1,56 +1,50 @@
 import { useState } from 'react';
-import Dialog from '@mui/material/Dialog';
-import DialogTitle from '@mui/material/DialogTitle';
-import DialogContent from '@mui/material/DialogContent';
-import DialogActions from '@mui/material/DialogActions';
-import Button from '@mui/material/Button';
-import TextField from '@mui/material/TextField';
-import CircularProgress from '@mui/material/CircularProgress';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import Typography from '@mui/material/Typography';
-import Divider from '@mui/material/Divider';
-import IconButton from '@mui/material/IconButton';
-import Tooltip from '@mui/material/Tooltip';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import StarIcon from '@mui/icons-material/Star';
-import StarBorderIcon from '@mui/icons-material/StarBorder';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
-import DeleteIcon from '@mui/icons-material/Delete';
-import { useTheme } from '@mui/material/styles';
-import { useThemeMode } from '../../theme.ts';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import IconButton from '@mui/material/IconButton';
+import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
+import DeleteIcon from '@mui/icons-material/DeleteOutlined';
+import VisibilityIcon from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOffOutlined';
+import { ConfirmDialog, StatusTag } from '@kododo-dev/way-shell';
 import { useTranslations } from '../../context/TranslationsContext.tsx';
+import { useEditorSettings } from '../../context/EditorSettingsContext.tsx';
 import { useI18n } from '../../i18n/I18nContext.tsx';
 import { useEditorApi } from '../../api/api.ts';
 import type { CultureDto } from '../../api/api.model.ts';
+import { useLanguageName } from '../../i18n/languageName.ts';
 import CultureFlag from './CultureFlag.tsx';
-import { MONO_FONT } from '../../utils/fonts.ts';
-import { useEditorSettings } from '../../context/EditorSettingsContext.tsx';
 
 interface ManageLanguagesModalProps {
   open: boolean;
   cultures: CultureDto[];
+  /** Changing the languages loads the translations again, which would drop the edits on the page. */
+  hasUnsavedChanges: boolean;
   onChanged: () => void;
   onClose: () => void;
 }
 
-const MONO = { fontFamily: MONO_FONT };
-
-const ManageLanguagesModal = ({ open, cultures, onChanged, onClose }: ManageLanguagesModalProps) => {
-  const theme = useTheme();
-  const { mode } = useThemeMode();
+export default function ManageLanguagesModal({ open, cultures, hasUnsavedChanges, onChanged, onClose }: ManageLanguagesModalProps) {
   const { addCulture, deleteCulture, setDefaultCulture } = useEditorApi();
   const { t } = useI18n();
   const { hiddenCultures, toggleCultureVisibility } = useTranslations();
   const { canManageCultures } = useEditorSettings();
-  const isDark = mode === 'dark';
+  const languageName = useLanguageName();
 
   const [code, setCode] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const locked = busy || hasUnsavedChanges;
   const [addError, setAddError] = useState<string | null>(null);
-  const [busyCode, setBusyCode] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [typed, setTyped] = useState('');
   const [prevOpen, setPrevOpen] = useState(open);
 
   if (open !== prevOpen) {
@@ -62,223 +56,110 @@ const ManageLanguagesModal = ({ open, cultures, onChanged, onClose }: ManageLang
     }
   }
 
-  const existingCultures = cultures.map(c => c.code.toLowerCase());
   const trimmed = code.trim();
-  const isDuplicate = trimmed.length > 0 && existingCultures.includes(trimmed.toLowerCase());
+  const isDuplicate = cultures.some(c => c.code.toLowerCase() === trimmed.toLowerCase());
   const isValid = trimmed.length > 0 && !isDuplicate;
 
-  const handleAdd = async () => {
-    if (!isValid) return;
-    setSubmitting(true);
-    setAddError(null);
+  const run = async (action: () => Promise<unknown>, setError: (message: string | null) => void) => {
+    setBusy(true);
+    setError(null);
     try {
-      await addCulture(trimmed);
-      setCode('');
+      await action();
       onChanged();
+      return true;
     } catch (e) {
-      setAddError(e instanceof Error ? e.message : 'Failed to add language');
+      setError(e instanceof Error && e.message ? e.message : t.requestFailed);
+      return false;
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const handleSetDefault = async (cultureCode: string) => {
-    setBusyCode(cultureCode);
-    setRowError(null);
-    try {
-      await setDefaultCulture(cultureCode);
-      onChanged();
-    } catch (e) {
-      setRowError(e instanceof Error ? e.message : 'Failed to set default language');
-    } finally {
-      setBusyCode(null);
-    }
+  const add = async () => {
+    if (isValid && !locked && await run(() => addCulture(trimmed), setAddError)) setCode('');
   };
 
-  const handleDelete = async (cultureCode: string) => {
-    if (!window.confirm(t.confirmDeleteLanguage)) return;
-    setBusyCode(cultureCode);
-    setRowError(null);
-    try {
-      await deleteCulture(cultureCode);
-      onChanged();
-    } catch (e) {
-      setRowError(e instanceof Error ? e.message : 'Failed to delete language');
-    } finally {
-      setBusyCode(null);
-    }
+  const remove = async () => {
+    const culture = deleting!;
+    setDeleting(null);
+    await run(() => deleteCulture(culture), setRowError);
   };
-
-  const borderColor = isDark ? '#2e2e2e' : '#e0e0e0';
-  const rowHover = isDark ? '#252525' : '#fafafa';
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="sm"
-      fullWidth
-      slotProps={{
-        paper: {
-          sx: {
-            background: isDark ? '#222' : '#fff',
-            border: `1px solid ${borderColor}`,
-            borderRadius: 2,
-          },
-        },
-      }}
-    >
-      <DialogTitle sx={{ ...MONO, fontSize: '0.95rem', fontWeight: 700, pb: 1 }}>
-        {t.manageLanguages}
-      </DialogTitle>
-
-      <DialogContent sx={{ pt: '8px !important', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        <Typography sx={{
-          fontSize: '0.68rem',
-          color: theme.palette.text.secondary,
-          textTransform: 'uppercase',
-          letterSpacing: '0.08em',
-          ...MONO,
-        }}>
-          {t.languagesListTitle}
-        </Typography>
-
-        <List dense disablePadding sx={{ border: `1px solid ${borderColor}`, borderRadius: 1, overflow: 'hidden' }}>
-          {cultures.map((c, i) => (
-            <ListItem
-              key={c.code}
-              disablePadding
-              sx={{
-                px: 1.5, py: 0.75,
-                borderTop: i === 0 ? 'none' : `1px solid ${borderColor}`,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 1,
-                '&:hover': { background: rowHover },
-              }}
-            >
-              <CultureFlag code={c.code} size={14} />
-              <Typography sx={{
-                ...MONO, fontSize: '0.82rem', flex: 1,
-                opacity: hiddenCultures.has(c.code) ? 0.45 : 1,
-              }}>
-                {c.code}
-              </Typography>
-
-              <Tooltip title={hiddenCultures.has(c.code) ? t.showLanguage : t.hideLanguage}>
-                <IconButton
-                  size="small"
-                  onClick={() => toggleCultureVisibility(c.code)}
-                  sx={{ p: 0.4, color: theme.palette.text.disabled, '&:hover': { color: theme.palette.primary.main } }}
+    <>
+      <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontSize: '1.125rem', fontWeight: 600 }}>{t.manageLanguages}</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {canManageCultures && hasUnsavedChanges && <Alert severity="warning">{t.languagesSaveFirst}</Alert>}
+          {rowError && <Alert severity="error">{rowError}</Alert>}
+          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '10px' }}>
+            {cultures.map(c => {
+              const hidden = hiddenCultures.has(c.code);
+              return (
+                <Box
+                  key={c.code}
+                  sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, px: 2, py: 1, minHeight: 56, '&:not(:last-of-type)': { borderBottom: 1, borderColor: 'divider' } }}
                 >
-                  {hiddenCultures.has(c.code)
-                    ? <VisibilityOffIcon sx={{ fontSize: 16 }} />
-                    : <VisibilityIcon sx={{ fontSize: 16 }} />}
-                </IconButton>
-              </Tooltip>
-
-              {c.isDefault ? (
-                <Tooltip title={t.defaultLanguage}>
-                  <Box sx={{ p: 0.4, display: 'inline-flex' }}>
-                    <StarIcon sx={{ fontSize: 16, color: '#fbc02d' }} />
+                  <CultureFlag code={c.code} size={14} />
+                  <Box sx={{ flex: '1 1 120px', minWidth: 0 }}>
+                    <Typography sx={{ fontSize: '0.9rem', fontWeight: 500 }}>{languageName(c.code)}</Typography>
+                    <Typography color="textSecondary" sx={{ fontSize: '0.8125rem' }}>{c.code}</Typography>
                   </Box>
-                </Tooltip>
-              ) : !canManageCultures ? (
-                <Box sx={{ p: 0.4, width: 16, boxSizing: 'content-box' }} />
-              ) : (
-                <Tooltip title={t.setAsDefault}>
-                  <span>
-                    <IconButton
-                      size="small"
-                      disabled={busyCode === c.code}
-                      onClick={() => void handleSetDefault(c.code)}
-                      sx={{ p: 0.4, color: theme.palette.text.disabled, '&:hover': { color: theme.palette.primary.main } }}
-                    >
-                      {busyCode === c.code ? <CircularProgress size={14} /> : <StarBorderIcon sx={{ fontSize: 16 }} />}
+                  {c.isDefault
+                    ? <StatusTag>{t.defaultLanguage}</StatusTag>
+                    : canManageCultures && <Button size="small" variant="outlined" color="inherit" disabled={locked} onClick={() => void run(() => setDefaultCulture(c.code), setRowError)}>{t.setAsDefault}</Button>}
+                  <Tooltip title={hidden ? t.showLanguage : t.hideLanguage}>
+                    <IconButton aria-label={`${hidden ? t.showLanguage : t.hideLanguage}: ${c.code}`} onClick={() => toggleCultureVisibility(c.code)}>
+                      {hidden ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
                     </IconButton>
-                  </span>
-                </Tooltip>
-              )}
-              {canManageCultures && (
-                <Tooltip title={t.deleteLanguage}>
-                  <span>
-                    <IconButton
-                      size="small"
-                      disabled={c.isDefault || busyCode === c.code}
-                      onClick={() => void handleDelete(c.code)}
-                      sx={{ p: 0.4, color: theme.palette.text.disabled, '&:hover': { color: theme.palette.error.main } }}
-                    >
-                      <DeleteIcon sx={{ fontSize: 16 }} />
-                    </IconButton>
-                  </span>
-                </Tooltip>
-              )}
-            </ListItem>
-          ))}
-        </List>
+                  </Tooltip>
+                  {canManageCultures && (
+                    <Tooltip title={c.isDefault ? t.defaultCannotBeDeleted : t.deleteLanguage}>
+                      <span>
+                        <IconButton aria-label={`${t.deleteLanguage}: ${c.code}`} disabled={c.isDefault || locked} onClick={() => { setTyped(''); setDeleting(c.code); }}>
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  )}
+                </Box>
+              );
+            })}
+          </Box>
 
-        {rowError && (
-          <Typography sx={{ fontSize: '0.75rem', color: theme.palette.error.main }}>
-            {rowError}
-          </Typography>
-        )}
-
-        {canManageCultures && (
-          <>
-            <Divider sx={{ borderColor, mt: 0.5 }} />
-
-            <Typography sx={{
-              fontSize: '0.68rem',
-              color: theme.palette.text.secondary,
-              textTransform: 'uppercase',
-              letterSpacing: '0.08em',
-              ...MONO,
-            }}>
-              {t.addNewLanguage}
-            </Typography>
-
-            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+          {canManageCultures && (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 1, pt: 1 }}>
               <TextField
                 label={t.cultureCodeLabel}
                 placeholder={t.cultureCodePlaceholder}
                 value={code}
-                onChange={e => setCode(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') void handleAdd(); }}
-                size="small"
-                fullWidth
+                onChange={e => { setCode(e.target.value); setAddError(null); }}
+                onKeyDown={e => { if (e.key === 'Enter') void add(); }}
                 error={isDuplicate || addError !== null}
-                helperText={isDuplicate ? t.duplicateLanguage : (addError ?? undefined)}
-                slotProps={{
-                  inputLabel: { sx: { ...MONO, fontSize: '0.82rem' } },
-                  input: { sx: { ...MONO, fontSize: '0.82rem' } },
-                }}
+                helperText={isDuplicate ? t.duplicateLanguage : addError ?? undefined}
+                sx={{ flex: '1 1 200px' }}
               />
-              <Button
-                onClick={() => void handleAdd()}
-                disabled={!isValid || submitting}
-                variant="contained"
-                size="small"
-                startIcon={submitting ? <CircularProgress size={11} sx={{ color: 'inherit' }} /> : undefined}
-                sx={{ ...MONO, fontSize: '0.78rem', textTransform: 'none', flexShrink: 0, mt: 0.25 }}
-              >
-                {t.add}
-              </Button>
+              <Button onClick={() => void add()} disabled={!isValid || locked} variant="contained">{t.addLanguage}</Button>
             </Box>
-          </>
-        )}
-      </DialogContent>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button variant="outlined" color="inherit" onClick={onClose}>{t.close}</Button>
+        </DialogActions>
+      </Dialog>
 
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button
-          onClick={onClose}
-          size="small"
-          sx={{ ...MONO, fontSize: '0.78rem', textTransform: 'none', color: theme.palette.text.secondary }}
-        >
-          {t.close}
-        </Button>
-      </DialogActions>
-    </Dialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        title={t.deleteLanguage}
+        confirm={t.deleteLanguage}
+        danger
+        disabled={typed.trim().toLowerCase() !== deleting?.toLowerCase()}
+        onConfirm={() => void remove()}
+        onClose={() => setDeleting(null)}
+      >
+        <Typography sx={{ mb: 2, fontSize: '0.9rem' }}>{t.confirmDeleteLanguage}</Typography>
+        <TextField autoFocus fullWidth label={`${t.typeToConfirm}: ${deleting ?? ''}`} value={typed} onChange={e => setTyped(e.target.value)} />
+      </ConfirmDialog>
+    </>
   );
-};
-
-export default ManageLanguagesModal;
+}

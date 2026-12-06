@@ -21,7 +21,11 @@ public static class EndpointRouteBuilderExtensions
 {
     /// <summary>The editor as a Way.Shell module: <c>SPA/dist</c> is built with the wayModule() preset.</summary>
     internal static readonly WayModule Module =
-        new("translations", "Translations", typeof(EndpointRouteBuilderExtensions).Assembly, "SPA/dist") { Icon = "translate" };
+        new("translations", "Translations", typeof(EndpointRouteBuilderExtensions).Assembly, "SPA/dist")
+        {
+            Icon = "translate",
+            Names = new Dictionary<string, string> { ["pl"] = "Tłumaczenia" },
+        };
 
     extension(IEndpointRouteBuilder endpoints)
     {
@@ -45,6 +49,7 @@ public static class EndpointRouteBuilderExtensions
         /// ASP.NET Core's <see cref="RequestLocalizationOptions"/> (if configured) before the
         /// app starts serving requests.
         /// </remarks>
+        /// <exception cref="InvalidOperationException"><c>AddEditor()</c> was not called in <c>AddCultureWay</c>.</exception>
         /// <example>
         /// <code>
         /// app.UseCultureWay("/translations").RequireAuthorization("Admin");
@@ -52,6 +57,10 @@ public static class EndpointRouteBuilderExtensions
         /// </example>
         public RouteGroupBuilder UseCultureWay(string path = "/translations")
         {
+            if (endpoints.ServiceProvider.GetService<EditorOptions>() is null)
+                throw new InvalidOperationException(
+                    "The CultureWay editor is not registered. Call x.AddEditor() in services.AddCultureWay(x => ...) before UseCultureWay().");
+
             var group = endpoints.MapWay(Module, path);
             group.MapApi();
 
@@ -65,38 +74,30 @@ public static class EndpointRouteBuilderExtensions
 
         private void MapApi()
         {
-            var api = endpoints.MapGroup("/api");
-            api.AddEndpointFilter(RequirePermission);
-            api.MapRequests(typeof(EndpointRouteBuilderExtensions).Assembly);
+            var requests = endpoints.MapGroup("/api").MapRequests(typeof(EndpointRouteBuilderExtensions).Assembly);
+
+            requests.For<AddCulture>().AddEndpointFilter(RequireCultureManagement);
+            requests.For<DeleteCulture>().AddEndpointFilter(RequireCultureManagement);
+            requests.For<SetDefaultCulture>().AddEndpointFilter(RequireCultureManagement);
+            requests.For<PreviewImport>().AddEndpointFilter(RequireImport);
+            requests.For<ApplyImport>().AddEndpointFilter(RequireImport);
         }
     }
 
-    private static readonly HashSet<string> CultureManagementRequests =
-        new([nameof(AddCulture), nameof(DeleteCulture), nameof(SetDefaultCulture)], StringComparer.OrdinalIgnoreCase);
+    private static ValueTask<object?> RequireCultureManagement(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+        => Require(context, next, (options, http) => options.AllowsCultureManagement(http));
 
-    private static readonly HashSet<string> ImportRequests =
-        new([nameof(PreviewImport), nameof(ApplyImport)], StringComparer.OrdinalIgnoreCase);
+    private static ValueTask<object?> RequireImport(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+        => Require(context, next, (options, http) => options.AllowsImport(http));
 
-    // Reiho maps each request at its type name, so the last path segment says which request this is.
-    private static async ValueTask<object?> RequirePermission(
+    private static ValueTask<object?> Require(
         EndpointFilterInvocationContext context,
-        EndpointFilterDelegate next)
+        EndpointFilterDelegate next,
+        Func<EditorOptions, HttpContext, bool> allows)
     {
         var http = context.HttpContext;
-        var request = http.Request.Path.Value?.Split('/').LastOrDefault();
-        var editorOptions = http.RequestServices.GetService<EditorOptions>();
-        if (request is not null && editorOptions is not null)
-        {
-            var allowed = true;
-            if (CultureManagementRequests.Contains(request))
-                allowed = editorOptions.AllowsCultureManagement(http);
-            else if (ImportRequests.Contains(request))
-                allowed = editorOptions.AllowsImport(http);
-
-            if (!allowed)
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        return await next(context);
+        return allows(http.RequestServices.GetRequiredService<EditorOptions>(), http)
+            ? next(context)
+            : ValueTask.FromResult<object?>(Results.StatusCode(StatusCodes.Status403Forbidden));
     }
 }

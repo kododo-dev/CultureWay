@@ -9,6 +9,7 @@ internal sealed class Store(string connectionString) : IStore
     private const string Schema = "cultureway";
     private const string Table = "translations";
     private const string CulturesTable = "cultures";
+    private const string RemovedCulturesTable = "removed_cultures";
     private const string SettingsTable = "settings";
     private const string DefaultCultureSettingKey = "default_culture";
 
@@ -18,6 +19,7 @@ internal sealed class Store(string connectionString) : IStore
         await EnsureSchemaAsync(conn, cancellationToken);
         await EnsureTableAsync(conn, cancellationToken);
         await EnsureCulturesTableAsync(conn, cancellationToken);
+        await EnsureRemovedCulturesTableAsync(conn, cancellationToken);
         await EnsureSettingsTableAsync(conn, cancellationToken);
     }
 
@@ -37,33 +39,8 @@ internal sealed class Store(string connectionString) : IStore
         return results;
     }
 
-    public async Task SetAsync(IReadOnlyCollection<Translation> translations, CancellationToken cancellationToken = default)
-    {
-        if (translations.Count == 0)
-            return;
-
-        // Last write wins per (key, culture), matching a sequential upsert loop — and avoids
-        // Postgres' "ON CONFLICT DO UPDATE command cannot affect row a second time" error.
-        var deduplicated = translations
-            .GroupBy(t => (t.Key, t.Culture))
-            .Select(g => g.Last())
-            .ToArray();
-
-        await using var conn = await OpenAsync(cancellationToken);
-
-        var sql = $"""
-                   INSERT INTO {Schema}.{Table} (key, culture, value)
-                   SELECT * FROM UNNEST(@keys::text[], @cultures::text[], @values::text[])
-                   ON CONFLICT (key, culture) DO UPDATE
-                       SET value = EXCLUDED.value;
-                   """;
-
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("keys",     deduplicated.Select(t => t.Key).ToArray());
-        cmd.Parameters.AddWithValue("cultures", deduplicated.Select(t => t.Culture).ToArray());
-        cmd.Parameters.AddWithValue("values",   deduplicated.Select(t => t.Value).ToArray());
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
-    }
+    public Task SetAsync(IReadOnlyCollection<Translation> translations, CancellationToken cancellationToken = default)
+        => SaveAsync(translations, [], cancellationToken);
 
     public async Task DeleteAsync(IReadOnlyCollection<(string Key, string Culture)> keys, CancellationToken cancellationToken = default)
     {
@@ -71,18 +48,69 @@ internal sealed class Store(string connectionString) : IStore
             return;
 
         await using var conn = await OpenAsync(cancellationToken);
+        await DeleteAsync(conn, null, keys, cancellationToken);
+    }
 
+    public async Task SaveAsync(
+        IReadOnlyCollection<Translation> translations,
+        IReadOnlyCollection<(string Key, string Culture)> keysToDelete,
+        CancellationToken cancellationToken = default)
+    {
+        if (translations.Count == 0 && keysToDelete.Count == 0)
+            return;
+
+        await using var conn = await OpenAsync(cancellationToken);
+        await using var tx = await conn.BeginTransactionAsync(cancellationToken);
+        if (keysToDelete.Count > 0)
+            await DeleteAsync(conn, tx, keysToDelete, cancellationToken);
+        if (translations.Count > 0)
+            await UpsertAsync(conn, tx, translations, cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+    }
+
+    private static async Task UpsertAsync(
+        NpgsqlConnection conn, NpgsqlTransaction? tx, IReadOnlyCollection<Translation> translations, CancellationToken ct)
+    {
+        // Last write wins per (key, culture). Duplicates would fail with Postgres'
+        // "ON CONFLICT DO UPDATE command cannot affect row a second time".
+        var deduplicated = translations
+            .GroupBy(t => (t.Key, Culture: t.Culture.ToLowerInvariant()))
+            .Select(g => g.Last())
+            .ToArray();
+
+        // Culture codes are case-insensitive, but the primary key is not: a row saved earlier as "pl-pl" is replaced
+        // by "pl-PL" instead of living next to it.
         var sql = $"""
-                   DELETE FROM {Schema}.{Table}
-                   WHERE (key, culture) IN (
-                       SELECT UNNEST(@keys::text[]), UNNEST(@cultures::text[])
-                   )
+                   DELETE FROM {Schema}.{Table} t
+                   USING UNNEST(@keys::text[], @cultures::text[]) AS d(key, culture)
+                   WHERE t.key = d.key AND lower(t.culture) = lower(d.culture) AND t.culture <> d.culture;
+
+                   INSERT INTO {Schema}.{Table} (key, culture, value)
+                   SELECT * FROM UNNEST(@keys::text[], @cultures::text[], @values::text[])
+                   ON CONFLICT (key, culture) DO UPDATE
+                       SET value = EXCLUDED.value;
                    """;
 
-        await using var cmd = new NpgsqlCommand(sql, conn);
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
+        cmd.Parameters.AddWithValue("keys",     deduplicated.Select(t => t.Key).ToArray());
+        cmd.Parameters.AddWithValue("cultures", deduplicated.Select(t => t.Culture).ToArray());
+        cmd.Parameters.AddWithValue("values",   deduplicated.Select(t => t.Value).ToArray());
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task DeleteAsync(
+        NpgsqlConnection conn, NpgsqlTransaction? tx, IReadOnlyCollection<(string Key, string Culture)> keys, CancellationToken ct)
+    {
+        var sql = $"""
+                   DELETE FROM {Schema}.{Table} t
+                   USING UNNEST(@keys::text[], @cultures::text[]) AS d(key, culture)
+                   WHERE t.key = d.key AND lower(t.culture) = lower(d.culture)
+                   """;
+
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
         cmd.Parameters.AddWithValue("keys",     keys.Select(k => k.Key).ToArray());
         cmd.Parameters.AddWithValue("cultures", keys.Select(k => k.Culture).ToArray());
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     public async Task<IReadOnlyList<string>> GetSupportedCulturesAsync(CancellationToken cancellationToken = default)
@@ -109,6 +137,8 @@ internal sealed class Store(string connectionString) : IStore
                    INSERT INTO {Schema}.{CulturesTable} (code)
                    VALUES (@code)
                    ON CONFLICT (code) DO NOTHING;
+
+                   DELETE FROM {Schema}.{RemovedCulturesTable} WHERE lower(code) = lower(@code);
                    """;
 
         await using var cmd = new NpgsqlCommand(sql, conn);
@@ -120,10 +150,33 @@ internal sealed class Store(string connectionString) : IStore
     {
         await using var conn = await OpenAsync(cancellationToken);
 
-        await using var cmd = new NpgsqlCommand(
-            $"DELETE FROM {Schema}.{CulturesTable} WHERE code = @code", conn);
+        var sql = $"""
+                   DELETE FROM {Schema}.{CulturesTable} WHERE code = @code;
+
+                   INSERT INTO {Schema}.{RemovedCulturesTable} (code)
+                   VALUES (@code)
+                   ON CONFLICT (code) DO NOTHING;
+                   """;
+
+        await using var cmd = new NpgsqlCommand(sql, conn);
         cmd.Parameters.AddWithValue("code", culture);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<string>> GetRemovedCulturesAsync(CancellationToken cancellationToken = default)
+    {
+        await using var conn = await OpenAsync(cancellationToken);
+
+        await using var cmd = new NpgsqlCommand(
+            $"SELECT code FROM {Schema}.{RemovedCulturesTable}", conn);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+
+        var results = new List<string>();
+
+        while (await reader.ReadAsync(cancellationToken))
+            results.Add(reader.GetString(0));
+
+        return results;
     }
 
     public async Task<string?> GetDefaultCultureAsync(CancellationToken cancellationToken = default)
@@ -182,6 +235,20 @@ internal sealed class Store(string connectionString) : IStore
                    CREATE TABLE IF NOT EXISTS {Schema}.{CulturesTable} (
                        code TEXT NOT NULL,
                        CONSTRAINT pk_{CulturesTable} PRIMARY KEY (code)
+                   );
+                   """;
+
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    // Cultures deleted in the editor, so a culture from the startup configuration stays deleted after a restart.
+    private static async Task EnsureRemovedCulturesTableAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        var sql = $"""
+                   CREATE TABLE IF NOT EXISTS {Schema}.{RemovedCulturesTable} (
+                       code TEXT NOT NULL,
+                       CONSTRAINT pk_{RemovedCulturesTable} PRIMARY KEY (code)
                    );
                    """;
 

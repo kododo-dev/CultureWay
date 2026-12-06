@@ -28,6 +28,7 @@
         <ProjectReference Include="..\CultureWay.Core\CultureWay.Core.csproj" />
         <ProjectReference Include="..\CultureWay\CultureWay.csproj" />
         <ProjectReference Include="..\CultureWay.UI\CultureWay.UI.csproj" />
+        <ProjectReference Include="..\CultureWay.Tests.NeutralEnglish\CultureWay.Tests.NeutralEnglish.csproj" />
     </ItemGroup>
 
 </Project>

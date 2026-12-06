@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using MiniExcel = MiniExcelLibs.MiniExcel;
 using ExcelType = MiniExcelLibs.ExcelType;
@@ -130,29 +131,56 @@ internal static class TranslationFiles
         return stream.ToArray();
     }
 
+    /// <summary>Rows of a sheet read at most, the header included.</summary>
+    internal const int MaxXlsxRows = 100_000;
+
+    /// <summary>Columns of a sheet read at most: the key and one per language.</summary>
+    internal const int MaxXlsxColumns = 200;
+
     /// <param name="content">The file.</param>
     /// <param name="resolveCulture">Maps a header to a culture code, or returns <c>null</c> for an unknown one.</param>
     /// <param name="unknownCultures">Headers that look like cultures but are not served.</param>
-    public static ReadResult ReadXlsx(byte[] content, Func<string, string?> resolveCulture, ISet<string> unknownCultures)
+    /// <param name="maxUnpackedBytes">
+    /// How large the parts of the workbook may be once unpacked, so a small file that unpacks to gigabytes is refused
+    /// before it is read.
+    /// </param>
+    public static ReadResult ReadXlsx(byte[] content, Func<string, string?> resolveCulture, ISet<string> unknownCultures, long maxUnpackedBytes)
     {
-        List<IDictionary<string, object?>> rows;
         try
         {
+            if (UnpackedSize(content) > maxUnpackedBytes)
+                return ReadResult.Failed("The workbook is too large once unpacked. Split it into smaller files.");
+
             using var stream = new MemoryStream(content);
-            rows = MiniExcel.Query(stream, useHeaderRow: false, excelType: ExcelType.XLSX)
+            // Read row by row, so the limits stop a huge sheet before it is in memory.
+            using var rows = MiniExcel.Query(stream, useHeaderRow: false, excelType: ExcelType.XLSX)
                 .Cast<IDictionary<string, object?>>()
-                .ToList();
+                .GetEnumerator();
+            return ReadRows(rows, resolveCulture, unknownCultures);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             return ReadResult.Failed("The file is not a readable Excel workbook (.xlsx).");
         }
+    }
 
-        if (rows.Count == 0)
+    // The sizes come from the zip directory; System.IO.Compression does not unpack an entry past its stated size.
+    private static long UnpackedSize(byte[] content)
+    {
+        using var zip = new ZipArchive(new MemoryStream(content), ZipArchiveMode.Read);
+        return zip.Entries.Sum(e => e.Length);
+    }
+
+    private static ReadResult ReadRows(IEnumerator<IDictionary<string, object?>> rows, Func<string, string?> resolveCulture, ISet<string> unknownCultures)
+    {
+        if (!rows.MoveNext())
             return ReadResult.Failed("The sheet is empty.");
 
         // Columns are named A, B, C... by MiniExcel; the first row says what each one holds.
-        var header = rows[0];
+        var header = rows.Current;
+        if (header.Count > MaxXlsxColumns)
+            return ReadResult.Failed($"The sheet has more than {MaxXlsxColumns} columns.");
+
         string? keyColumn = null;
         var cultureColumns = new List<(string Column, string Culture)>();
         foreach (var (column, cell) in header)
@@ -179,9 +207,12 @@ internal static class TranslationFiles
 
         var entries = new List<FileEntry>();
         var problems = new List<FileProblem>();
-        for (var i = 1; i < rows.Count; i++)
+        for (var i = 1; rows.MoveNext(); i++)
         {
-            var row = rows[i];
+            if (i >= MaxXlsxRows)
+                return ReadResult.Failed($"The sheet has more than {MaxXlsxRows} rows. Split it into smaller files.");
+
+            var row = rows.Current;
             var location = $"Row {i + 1}";
             var key = row.TryGetValue(keyColumn, out var keyCell) ? CellText(keyCell) : null;
             var hasValues = cultureColumns.Any(c => !string.IsNullOrEmpty(CellText(row.TryGetValue(c.Column, out var v) ? v : null)));
