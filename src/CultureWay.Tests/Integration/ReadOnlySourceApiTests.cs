@@ -7,6 +7,7 @@ using Kododo.CultureWay.UI;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using NSubstitute;
 using Xunit;
 
@@ -88,6 +89,66 @@ public class ReadOnlySourceApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Localizer_WithoutAStoreValue_ReadsTheSourceValue()
+    {
+        Assert.Equal("Title", Localize("App.Title", "en"));
+        Assert.Equal("Tytul", Localize("App.Title", "pl"));
+    }
+
+    [Fact]
+    public async Task Localizer_AfterTheOverrideIsDeleted_ReadsTheSourceValueAgain()
+    {
+        await PostUpdate(translations: [("App.Title", "en", "Custom")]);
+        Assert.Equal("Custom", Localize("App.Title", "en"));
+
+        await PostUpdate(keysToDelete: [("App.Title", "en")]);
+
+        Assert.Equal("Title", Localize("App.Title", "en"));
+    }
+
+    private string Localize(string key, string culture)
+    {
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(culture);
+        try
+        {
+            return _app.Services.GetRequiredService<IStringLocalizerFactory>().Create("", "")[key].Value;
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Fact]
+    public async Task UpdateTranslations_ValueEqualToSourceDefault_IsNotStored()
+    {
+        await PostUpdate(translations: [("App.Title", "en", "Title")]);
+
+        Assert.Empty(await _app.Services.GetRequiredService<IStore>().GetAllAsync());
+    }
+
+    [Fact]
+    public async Task UpdateTranslations_OverrideSetBackToSourceDefault_RemovesTheOverride()
+    {
+        await PostUpdate(translations: [("App.Title", "en", "Custom")]);
+
+        await PostUpdate(translations: [("App.Title", "en", "Title")]);
+
+        Assert.Empty(await _app.Services.GetRequiredService<IStore>().GetAllAsync());
+    }
+
+    [Fact]
+    public async Task UpdateTranslations_ExpectedSourceDefault_IsNotAConflict()
+    {
+        var response = await PostUpdate(
+            translations: [("App.Title", "en", "Custom")],
+            expected: [("App.Title", "en", "Title")]);
+
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
     public async Task UpdateTranslations_DeleteKeyWithoutOverride_SourceKeyStillReturned()
     {
         await PostUpdate(keysToDelete: [("App.Title", "en"), ("App.Title", "pl")]);
@@ -106,12 +167,14 @@ public class ReadOnlySourceApiTests : IAsyncLifetime
 
     private Task<HttpResponseMessage> PostUpdate(
         (string Key, string Culture, string Value)[]? translations = null,
-        (string Key, string Culture)[]? keysToDelete = null)
+        (string Key, string Culture)[]? keysToDelete = null,
+        (string Key, string Culture, string? Value)[]? expected = null)
     {
         var payload = new
         {
             Translations = (translations ?? []).Select(t => new { t.Key, t.Culture, t.Value }).ToArray(),
             KeysToDelete = (keysToDelete ?? []).Select(k => new { k.Key, k.Culture }).ToArray(),
+            Expected = expected?.Select(e => new { e.Key, e.Culture, e.Value }).ToArray(),
         };
         return _client.PostAsync(
             "/translations/api/UpdateTranslations",

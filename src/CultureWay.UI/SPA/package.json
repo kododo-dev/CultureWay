@@ -7,12 +7,13 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test": "node --test \"test/**/*.test.ts\"",
     "preview": "vite preview"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@kododo-dev/way-shell": "^3.0.0",
+    "@kododo-dev/way-shell": "4.0.0-preview.1",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "country-flag-icons": "^1.6.20",

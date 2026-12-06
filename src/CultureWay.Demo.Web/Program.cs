@@ -18,8 +18,8 @@ builder.Services.AddCultureWay(x =>
     x.Options.SupportedCultures = ["pl", "en", "de"];
     x.Options.DefaultCulture = "en";
     x.AddEditor();
-    // Surfaces Resources/DemoResources*.resx as read-only baseline translations — no custom
-    // IReadOnlySource needed. Empty prefix keeps the existing "App.Title" style keys unprefixed.
+    // Resources/DemoResources*.resx as read-only baseline translations. The empty prefix keeps keys such
+    // as "App.Title" unprefixed.
     x.UseResources<DemoResources>(prefix: "");
     if (connectionString is not null)
         x.UsePostgreSQL(connectionString);

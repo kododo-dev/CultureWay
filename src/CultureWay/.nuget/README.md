@@ -2,7 +2,7 @@
 
 Runtime localization editor for ASP.NET Core.
 
-Persist and edit translated strings through a built-in web UI without restarting the application. Integrates with the standard `IStringLocalizer` / `IStringLocalizerFactory` pipeline.
+Translations are kept in a store and served through the standard `IStringLocalizer` and `IStringLocalizerFactory`. With `Kododo.CultureWay.UI` they are edited in a web UI built into your app and take effect without a restart.
 
 ## Quick start
 
@@ -28,6 +28,6 @@ app.UseCultureWay("/translations").RequireAuthorization("Admin");
 
 Without a persistence package, translations are kept in memory and lost on restart.
 
-> **Security:** the editor is unauthenticated by default. Always protect it, e.g. with `RequireAuthorization`.
+Outside the Development environment the editor answers `403` until you call `RequireAuthorization(...)`, or `AllowAnonymous()` for a public demo.
 
 Full documentation: https://github.com/kododo-dev/CultureWay

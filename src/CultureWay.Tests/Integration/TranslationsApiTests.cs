@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -5,6 +6,8 @@ using System.Text.Json;
 using Kododo.CultureWay.UI;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using Xunit;
 
 namespace Kododo.CultureWay.Tests.Integration;
@@ -44,8 +47,6 @@ public class TranslationsApiTests : IAsyncLifetime
         await _app.DisposeAsync();
     }
 
-    // ── GetCultures ────────────────────────────────────────────────────
-
     [Fact]
     public async Task GetCultures_Returns200()
     {
@@ -77,8 +78,6 @@ public class TranslationsApiTests : IAsyncLifetime
 
         Assert.All(cultures.Where(c => c.Code != "en"), c => Assert.False(c.IsDefault));
     }
-
-    // ── AddCulture ─────────────────────────────────────────────────────
 
     [Fact]
     public async Task AddCulture_ValidCode_Returns204()
@@ -125,8 +124,6 @@ public class TranslationsApiTests : IAsyncLifetime
         var errors = await ReadErrorsAsync(response, HttpStatusCode.BadRequest);
         Assert.Single(errors!);
     }
-
-    // ── DeleteCulture ──────────────────────────────────────────────────
 
     [Fact]
     public async Task DeleteCulture_NonDefaultCulture_Returns204()
@@ -183,8 +180,6 @@ public class TranslationsApiTests : IAsyncLifetime
         Assert.Single(errors!);
     }
 
-    // ── SetDefaultCulture ──────────────────────────────────────────────
-
     [Fact]
     public async Task SetDefaultCulture_SupportedCulture_Returns204()
     {
@@ -213,8 +208,6 @@ public class TranslationsApiTests : IAsyncLifetime
         Assert.Single(errors!);
     }
 
-    // ── GetTranslations ────────────────────────────────────────────────
-
     [Fact]
     public async Task GetTranslations_InitiallyEmpty_Returns200()
     {
@@ -228,8 +221,6 @@ public class TranslationsApiTests : IAsyncLifetime
         var translations = await FetchTranslations();
         Assert.Empty(translations);
     }
-
-    // ── UpdateTranslations ─────────────────────────────────────────────
 
     [Fact]
     public async Task UpdateTranslations_ValidData_Returns204()
@@ -323,7 +314,61 @@ public class TranslationsApiTests : IAsyncLifetime
         Assert.Contains(translations, t => t.Key == "Hello" && t.Culture == "pl");
     }
 
-    // ── Validation ─────────────────────────────────────────────────────
+    [Fact]
+    public async Task UpdateTranslations_ExpectedValueIsCurrent_Saves()
+    {
+        await PostUpdate(translations: [("Hello", "en", "Hi")]);
+
+        var response = await PostUpdate(
+            translations: [("Hello", "en", "Hello")],
+            expected: [("Hello", "EN", "Hi")]);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal("Hello", (await FetchTranslations()).Single().Value);
+    }
+
+    [Fact]
+    public async Task UpdateTranslations_ChangedByAnotherEditor_Returns409AndSavesNothing()
+    {
+        await PostUpdate(translations: [("Hello", "en", "Hi"), ("Bye", "en", "Bye")]);
+        // Another editor changes the value after this one loaded it.
+        await PostUpdate(translations: [("Hello", "en", "Hey")]);
+
+        var response = await PostUpdate(
+            translations: [("Hello", "en", "Hello"), ("Bye", "en", "Goodbye")],
+            expected: [("Hello", "en", "Hi"), ("Bye", "en", "Bye")]);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("Hello [en]", await response.Content.ReadAsStringAsync());
+        var values = (await FetchTranslations()).ToDictionary(t => t.Key, t => t.Value);
+        Assert.Equal("Hey", values["Hello"]);
+        Assert.Equal("Bye", values["Bye"]);
+    }
+
+    [Fact]
+    public async Task UpdateTranslations_NewPairAddedByAnotherEditor_Returns409()
+    {
+        await PostUpdate(translations: [("Hello", "pl", "Cześć")]);
+
+        var response = await PostUpdate(
+            translations: [("Hello", "pl", "Witaj")],
+            expected: [("Hello", "pl", null)]);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateTranslations_DeleteOfAPairChangedByAnotherEditor_Returns409()
+    {
+        await PostUpdate(translations: [("Hello", "en", "Hey")]);
+
+        var response = await PostUpdate(
+            keysToDelete: [("Hello", "en")],
+            expected: [("Hello", "en", "Hi")]);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Single(await FetchTranslations());
+    }
 
     [Fact]
     public async Task UpdateTranslations_UnsupportedCulture_Returns400()
@@ -392,8 +437,6 @@ public class TranslationsApiTests : IAsyncLifetime
         Assert.Single(errors!);
     }
 
-    // ── helpers ────────────────────────────────────────────────────────
-
     /// <summary>The messages of a problem details response: its field errors, or else its detail.</summary>
     private static async Task<string[]> ReadErrorsAsync(HttpResponseMessage response, HttpStatusCode status)
     {
@@ -443,9 +486,42 @@ public class TranslationsApiTests : IAsyncLifetime
             new StringContent(json, Encoding.UTF8, "application/json"));
     }
 
+    [Fact]
+    public async Task UpdateTranslations_CultureInAnotherCase_IsStoredAsConfigured()
+    {
+        var response = await PostUpdate(translations: [("Hello", "PL", "Cześć")], keysToDelete: [("Other", "DE")]);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal("pl", (await FetchTranslations()).Single(t => t.Key == "Hello").Culture);
+        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("pl");
+        try
+        {
+            var localizer = _app.Services.GetRequiredService<IStringLocalizerFactory>().Create("", "");
+            Assert.Equal("Cześć", localizer["Hello"].Value);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Fact]
+    public void UseCultureWay_WithoutAddEditor_Throws()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddCultureWay(_ => { });
+        var app = builder.Build();
+
+        var error = Assert.Throws<InvalidOperationException>(() => app.UseCultureWay("/translations"));
+        Assert.Contains("AddEditor", error.Message);
+    }
+
     private Task<HttpResponseMessage> PostUpdate(
         (string Key, string Culture, string Value)[] translations = default!,
-        (string Key, string Culture)[] keysToDelete = default!)
+        (string Key, string Culture)[] keysToDelete = default!,
+        (string Key, string Culture, string? Value)[]? expected = null)
     {
         var payload = new
         {
@@ -454,6 +530,9 @@ public class TranslationsApiTests : IAsyncLifetime
                 .ToArray(),
             KeysToDelete = (keysToDelete ?? [])
                 .Select(k => new { k.Key, k.Culture })
+                .ToArray(),
+            Expected = expected?
+                .Select(e => new { e.Key, e.Culture, e.Value })
                 .ToArray(),
         };
         var json = JsonSerializer.Serialize(payload, JsonOpts);

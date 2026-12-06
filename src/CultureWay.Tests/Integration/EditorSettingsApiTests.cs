@@ -111,6 +111,7 @@ public class EditorSettingsApiTests
 
     [Theory]
     [InlineData("AddCulture", "{\"culture\":\"fr\"}")]
+    [InlineData("AddCulture/", "{\"culture\":\"fr\"}")]
     [InlineData("DeleteCulture", "{\"culture\":\"pl\"}")]
     [InlineData("SetDefaultCulture", "{\"culture\":\"pl\"}")]
     public async Task CultureManagement_WhenNotAllowed_Returns403AndChangesNothing(string request, string body)

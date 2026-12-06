@@ -1,10 +1,15 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 
 namespace Kododo.CultureWay.Localization;
 
-internal sealed class CultureWayStringLocalizerFactory(TranslationCache cache, CultureWayOptions options) : IStringLocalizerFactory
+internal sealed class CultureWayStringLocalizerFactory(
+    TranslationCache cache,
+    CultureWayOptions options,
+    ILoggerFactory? loggerFactory = null) : IStringLocalizerFactory
 {
+    private readonly ILogger? _logger = loggerFactory?.CreateLogger<CultureWayStringLocalizer>();
     private readonly ConcurrentDictionary<string, CultureWayStringLocalizer> _localizers = new(StringComparer.Ordinal);
 
     public IStringLocalizer Create(Type resourceSource) => ForScope(options.ScopeOf(resourceSource));
@@ -22,6 +27,6 @@ internal sealed class CultureWayStringLocalizerFactory(TranslationCache cache, C
     private CultureWayStringLocalizer ForScope(string? scope)
     {
         var normalized = scope?.Trim('.') ?? "";
-        return _localizers.GetOrAdd(normalized, s => new CultureWayStringLocalizer(cache, options, s));
+        return _localizers.GetOrAdd(normalized, s => new CultureWayStringLocalizer(cache, options, s, _logger));
     }
 }

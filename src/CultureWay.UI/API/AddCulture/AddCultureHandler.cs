@@ -1,5 +1,6 @@
 using System.Globalization;
 using Kododo.CultureWay.Core.Store;
+using Kododo.CultureWay.Localization;
 using Kododo.Reiho.AspNetCore.API;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Options;
@@ -9,7 +10,10 @@ namespace Kododo.CultureWay.UI.API.AddCulture;
 internal sealed class AddCultureHandler(
     IStore store,
     CultureWayOptions options,
-    IOptions<RequestLocalizationOptions> requestLocalizationOptions) : IRequestHandler<AddCulture>
+    IOptions<RequestLocalizationOptions> requestLocalizationOptions,
+    TranslationCache cache,
+    IEnumerable<IReadOnlySource> readOnlySources,
+    EditorWriteLock writeLock) : IRequestHandler<AddCulture>
 {
     public async Task HandleAsync(AddCulture request, CancellationToken cancellationToken)
     {
@@ -26,11 +30,16 @@ internal sealed class AddCultureHandler(
             throw RequestException.Invalid("culture", $"'{request.Culture}' is not a valid culture code.");
         }
 
-        if (options.SupportedCultures.Contains(cultureInfo.Name, StringComparer.OrdinalIgnoreCase))
-            throw RequestException.Conflict($"Culture '{cultureInfo.Name}' is already supported.");
+        using (await writeLock.EnterAsync(cancellationToken))
+        {
+            if (options.FindCulture(cultureInfo.Name) is not null)
+                throw RequestException.Conflict($"Culture '{cultureInfo.Name}' is already supported.");
 
-        options.SupportedCultures = [.. options.SupportedCultures, cultureInfo.Name];
-        await store.AddSupportedCultureAsync(cultureInfo.Name, cancellationToken);
-        RequestLocalizationSync.Sync(requestLocalizationOptions.Value, [cultureInfo.Name]);
+            // The store first: when it fails, the culture is not added in memory either.
+            await store.AddSupportedCultureAsync(cultureInfo.Name, cancellationToken);
+            options.SupportedCultures = [.. options.SupportedCultures, cultureInfo.Name];
+            RequestLocalizationSync.Sync(requestLocalizationOptions.Value, [cultureInfo.Name]);
+            await cache.LoadDefaultsAsync(readOnlySources, CancellationToken.None);
+        }
     }
 }

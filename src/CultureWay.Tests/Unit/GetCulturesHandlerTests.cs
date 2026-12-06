@@ -60,4 +60,15 @@ public class GetCulturesHandlerTests
 
         Assert.Equal(new[] { "pl", "en", "de" }, result.Select(c => c.Code));
     }
+
+    [Fact]
+    public async Task Handle_DefaultCultureInAnotherCase_IsMarkedAsDefault()
+    {
+        var options = new CultureWayOptions { SupportedCultures = ["en-US", "pl"], DefaultCulture = "en-us" };
+        var handler = new GetCulturesHandler(options);
+
+        var result = await handler.HandleAsync(new GetCultures(), CancellationToken.None);
+
+        Assert.True(result.Single(c => c.Code == "en-US").IsDefault);
+    }
 }

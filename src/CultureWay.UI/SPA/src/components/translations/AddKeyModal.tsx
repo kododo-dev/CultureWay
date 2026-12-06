@@ -5,11 +5,9 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
-import { useTheme } from '@mui/material/styles';
-import { useThemeMode } from '../../theme.ts';
+import { codeSx } from '@kododo-dev/way-shell';
 import { useI18n } from '../../i18n/I18nContext.tsx';
 import { useNamespace, extractNamespace } from '../../context/NamespaceContext.tsx';
-import { MONO_FONT } from '../../utils/fonts.ts';
 
 interface AddKeyModalProps {
   open: boolean;
@@ -18,9 +16,7 @@ interface AddKeyModalProps {
   onClose: () => void;
 }
 
-const MONO = { fontFamily: MONO_FONT };
-
-/** The part of `currentKey` after its namespace prefix — or after the last dot if it doesn't start with `currentNs`. */
+/** The part of `currentKey` after `currentNs`, or after the last dot when it does not start with it. */
 function leafOf(currentKey: string, currentNs: string): string {
   if (currentNs && currentKey.startsWith(`${currentNs}.`)) return currentKey.slice(currentNs.length + 1);
   const i = currentKey.lastIndexOf('.');
@@ -28,11 +24,8 @@ function leafOf(currentKey: string, currentNs: string): string {
 }
 
 const AddKeyModal = ({ open, existingKeys, onAdd, onClose }: AddKeyModalProps) => {
-  const theme = useTheme();
-  const { mode } = useThemeMode();
   const { t } = useI18n();
   const { namespacePaths, selectedNamespace } = useNamespace();
-  const isDark = mode === 'dark';
 
   const [key, setKey] = useState('');
   const [prevOpen, setPrevOpen] = useState(open);
@@ -45,7 +38,10 @@ const AddKeyModal = ({ open, existingKeys, onAdd, onClose }: AddKeyModalProps) =
   const ns = extractNamespace(key);
   const trimmedKey = key.trim();
   const isDuplicate = trimmedKey.length > 0 && existingKeys.has(trimmedKey);
-  const isValid = trimmedKey.length > 0 && !isDuplicate;
+  const parts = trimmedKey.split('.');
+  // A trailing dot is what the namespace field leaves, so it only blocks adding; an empty part inside is an error.
+  const hasEmptyPart = parts.slice(0, -1).some(p => p === '');
+  const isValid = trimmedKey.length > 0 && !isDuplicate && !hasEmptyPart && parts[parts.length - 1] !== '';
   const isNewNamespace = ns !== '' && !namespacePaths.includes(ns);
 
   const handleNamespaceChange = (newNs: string) => {
@@ -59,25 +55,14 @@ const AddKeyModal = ({ open, existingKeys, onAdd, onClose }: AddKeyModalProps) =
     onClose();
   };
 
-  const borderColor = isDark ? '#2e2e2e' : '#e0e0e0';
-
   return (
     <Dialog
       open={open}
       onClose={onClose}
       maxWidth="sm"
       fullWidth
-      slotProps={{
-        paper: {
-          sx: {
-            background: isDark ? '#222' : '#fff',
-            border: `1px solid ${borderColor}`,
-            borderRadius: 2,
-          },
-        },
-      }}
     >
-      <DialogTitle sx={{ ...MONO, fontSize: '0.95rem', fontWeight: 700, pb: 1 }}>
+      <DialogTitle sx={{ fontSize: '1.125rem', fontWeight: 600 }}>
         {t.addKey}
       </DialogTitle>
 
@@ -89,14 +74,7 @@ const AddKeyModal = ({ open, existingKeys, onAdd, onClose }: AddKeyModalProps) =
           onChange={e => handleNamespaceChange(e.target.value)}
           size="small"
           helperText={isNewNamespace ? t.namespaceWillBeCreated : undefined}
-          slotProps={{
-            htmlInput: { list: 'namespace-suggestions' },
-            inputLabel: { sx: { ...MONO, fontSize: '0.82rem' } },
-            input: { sx: { ...MONO, fontSize: '0.82rem' } },
-            formHelperText: isNewNamespace
-              ? { sx: { color: theme.palette.warning.main, fontWeight: 600 } }
-              : undefined,
-          }}
+          slotProps={{ htmlInput: { list: 'namespace-suggestions' } }}
         />
         <datalist id="namespace-suggestions">
           {namespacePaths.map(path => <option key={path} value={path} />)}
@@ -110,31 +88,22 @@ const AddKeyModal = ({ open, existingKeys, onAdd, onClose }: AddKeyModalProps) =
           onKeyDown={e => { if (e.key === 'Enter') handleAdd(); }}
           size="small"
           autoFocus
-          error={isDuplicate}
-          helperText={isDuplicate ? t.duplicateKey : undefined}
-          slotProps={{
-            inputLabel: { sx: { ...MONO, fontSize: '0.82rem' } },
-            input: { sx: { ...MONO, fontSize: '0.82rem' } },
-          }}
+          error={isDuplicate || hasEmptyPart}
+          helperText={isDuplicate ? t.duplicateKey : hasEmptyPart ? t.emptyKeyPart : undefined}
+          slotProps={{ htmlInput: { sx: codeSx } }}
         />
       </DialogContent>
 
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button
-          onClick={onClose}
-          size="small"
-          sx={{ ...MONO, fontSize: '0.78rem', textTransform: 'none', color: theme.palette.text.secondary }}
-        >
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button variant="outlined" color="inherit" onClick={onClose}>
           {t.cancel}
         </Button>
         <Button
           onClick={handleAdd}
           disabled={!isValid}
           variant="contained"
-          size="small"
-          sx={{ ...MONO, fontSize: '0.78rem', textTransform: 'none' }}
         >
-          {t.add}
+          {t.addKey}
         </Button>
       </DialogActions>
     </Dialog>

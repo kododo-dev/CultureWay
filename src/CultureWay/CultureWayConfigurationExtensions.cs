@@ -13,9 +13,13 @@ public static class CultureWayConfigurationExtensions
     /// <summary>
     /// Surfaces the .resx resources associated with <typeparamref name="T"/> as a read-only translation
     /// source, using the same base-name convention ASP.NET Core uses for <see cref="IStringLocalizer{T}"/>
-    /// (<c>{RootNamespace}.{ResourcesPath}.{TypeName}</c> — configure <c>ResourcesPath</c> via
-    /// <c>services.AddLocalization(o => o.ResourcesPath = "Resources")</c>). No custom
-    /// <see cref="IReadOnlySource"/> implementation is required.
+    /// (<c>{RootNamespace}.{ResourcesPath}.{TypeName}</c>, with <c>ResourcesPath</c> set by
+    /// <c>services.AddLocalization(o => o.ResourcesPath = "Resources")</c>).
+    /// <c>IStringLocalizer</c> falls back to these files as <c>ResourceManager</c> does: for <c>zh-TW</c> it reads
+    /// <c>Foo.zh-TW.resx</c>, <c>Foo.zh-Hant.resx</c>, <c>Foo.zh.resx</c> and the neutral <c>Foo.resx</c>, and a value
+    /// saved in the editor for a culture comes before the file of that culture. The editor shows the value of a
+    /// culture's own file as its default, and a value that only comes from a parent culture or the neutral file as
+    /// inherited and missing, so it can be translated.
     /// </summary>
     /// <param name="configuration">The CultureWay configuration builder.</param>
     /// <param name="prefix">
@@ -35,7 +39,12 @@ public static class CultureWayConfigurationExtensions
             var factory = new ResourceManagerStringLocalizerFactory(localizationOptions, loggerFactory);
             var localizer = factory.Create(typeof(T));
 
-            return new ResxReadOnlySource(localizer, prefix ?? configuration.Options.ScopeOf(typeof(T)), configuration.Options);
+            return new ResxReadOnlySource(
+                localizer,
+                prefix ?? configuration.Options.ScopeOf(typeof(T)),
+                configuration.Options,
+                loggerFactory.CreateLogger<ResxReadOnlySource>(),
+                typeof(T).FullName);
         });
         return configuration;
     }

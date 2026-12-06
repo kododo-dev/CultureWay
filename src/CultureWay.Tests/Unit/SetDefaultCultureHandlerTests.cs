@@ -1,5 +1,6 @@
 using Kododo.CultureWay.Core.Store;
 using Kododo.CultureWay.UI.API.SetDefaultCulture;
+using Kododo.CultureWay.UI;
 using Kododo.Reiho.AspNetCore.API;
 using Microsoft.AspNetCore.Http;
 using NSubstitute;
@@ -10,7 +11,7 @@ namespace Kododo.CultureWay.Tests.Unit;
 public class SetDefaultCultureHandlerTests
 {
     private static SetDefaultCultureHandler CreateHandler(IStore store, CultureWayOptions options)
-        => new(store, options);
+        => new(store, options, new EditorWriteLock());
 
     [Fact]
     public async Task Handle_SupportedCulture_UpdatesOptions()

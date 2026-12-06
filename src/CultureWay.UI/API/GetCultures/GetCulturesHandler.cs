@@ -8,7 +8,7 @@ internal sealed class GetCulturesHandler(CultureWayOptions options) : IRequestHa
     public Task<CultureDto[]> HandleAsync(GetCultures request, CancellationToken cancellationToken)
     {
         var cultures = options.SupportedCultures
-            .Select(code => new CultureDto(code, code == options.DefaultCulture))
+            .Select(code => new CultureDto(code, options.IsDefaultCulture(code)))
             .ToArray();
 
         return Task.FromResult(cultures);

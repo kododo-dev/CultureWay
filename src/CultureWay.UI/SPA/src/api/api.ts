@@ -4,6 +4,7 @@ import type {
   CultureDto,
   EditorSettingsDto,
   ExportFileDto,
+  ExpectedValueDto,
   ExportRequest,
   ImportInput,
   ImportPreviewDto,
@@ -16,7 +17,6 @@ import type {
 // for which the shell shows its own dialog.
 export { ApiError, ForbiddenError, SessionExpiredError } from '@kododo-dev/way-shell';
 
-/** The editor's requests over the shell's API client. */
 export function createEditorApi(api: WayApi) {
   return {
     fetchEditorSettings: (): Promise<EditorSettingsDto> =>
@@ -28,9 +28,12 @@ export function createEditorApi(api: WayApi) {
     fetchCultures: (): Promise<CultureDto[]> =>
       api.post<CultureDto[]>('GetCultures'),
 
-    /** Throws {@link ApiError} with the validation messages when the changes are not valid. */
-    saveTranslations: (translations: TranslationDto[], keysToDelete: TranslationKeyDto[]): Promise<void> =>
-      api.post<void>('UpdateTranslations', { translations, keysToDelete }),
+    /**
+     * Throws {@link ApiError} with the validation messages when the changes are not valid, and with status 409 when
+     * a value in `expected` is no longer current (someone else saved it in the meantime); nothing is saved then.
+     */
+    saveTranslations: (translations: TranslationDto[], keysToDelete: TranslationKeyDto[], expected?: ExpectedValueDto[]): Promise<void> =>
+      api.post<void>('UpdateTranslations', { translations, keysToDelete, expected }),
 
     addCulture: (culture: string): Promise<void> =>
       api.post<void>('AddCulture', { culture }),

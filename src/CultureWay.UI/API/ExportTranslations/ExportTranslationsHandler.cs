@@ -70,7 +70,7 @@ internal sealed class ExportTranslationsHandler(
         {
             // The default language first, as the editor shows it.
             return options.SupportedCultures
-                .OrderBy(c => string.Equals(c, options.DefaultCulture, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .OrderBy(c => options.IsDefaultCulture(c) ? 0 : 1)
                 .ToList();
         }
 
@@ -89,8 +89,7 @@ internal sealed class ExportTranslationsHandler(
         return cultures;
     }
 
-    private string? Resolve(string code) =>
-        options.SupportedCultures.FirstOrDefault(c => string.Equals(c, code.Trim(), StringComparison.OrdinalIgnoreCase));
+    private string? Resolve(string code) => options.FindCulture(code);
 
     private static string FileNameSuffix(string? ns, string? missingIn)
     {

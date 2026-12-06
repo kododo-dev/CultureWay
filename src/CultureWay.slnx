@@ -8,6 +8,7 @@
   <Folder Name="/Tests/">
     <Project Path="CultureWay.PostgreSQL.Tests/CultureWay.PostgreSQL.Tests.csproj" />
     <Project Path="CultureWay.Tests/CultureWay.Tests.csproj" />
+    <Project Path="CultureWay.Tests.NeutralEnglish/CultureWay.Tests.NeutralEnglish.csproj" />
   </Folder>
   <Project Path="CultureWay.Core/CultureWay.Core.csproj" />
   <Project Path="CultureWay.UI/CultureWay.UI.csproj" />

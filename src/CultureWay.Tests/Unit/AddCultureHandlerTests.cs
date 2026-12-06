@@ -1,5 +1,8 @@
+using Kododo.CultureWay.Core.Model;
 using Kododo.CultureWay.Core.Store;
+using Kododo.CultureWay.Localization;
 using Kododo.CultureWay.UI.API.AddCulture;
+using Kododo.CultureWay.UI;
 using Kododo.Reiho.AspNetCore.API;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -15,7 +18,7 @@ public class AddCultureHandlerTests
         IStore store,
         CultureWayOptions options,
         RequestLocalizationOptions? requestLocalizationOptions = null)
-        => new(store, options, Options.Create(requestLocalizationOptions ?? new RequestLocalizationOptions()));
+        => new(store, options, Options.Create(requestLocalizationOptions ?? new RequestLocalizationOptions()), new TranslationCache(), [], new EditorWriteLock());
 
     [Fact]
     public async Task Handle_ValidCulture_AppendsToOptions()
@@ -118,5 +121,36 @@ public class AddCultureHandlerTests
         await Assert.ThrowsAsync<RequestException>(() => handler.HandleAsync(new AddCulture("fr"), CancellationToken.None));
 
         await store.DidNotReceive().AddSupportedCultureAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_StoreFails_LeavesTheCulturesInMemoryAsTheyWere()
+    {
+        var options = new CultureWayOptions { SupportedCultures = ["en"], DefaultCulture = "en" };
+        var store = Substitute.For<IStore>();
+        store.AddSupportedCultureAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("down")));
+        var handler = CreateHandler(store, options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(new AddCulture("fr"), CancellationToken.None));
+
+        Assert.Equal(["en"], options.SupportedCultures);
+    }
+
+    [Fact]
+    public async Task Handle_LoadsTheDefaultsOfTheNewCulture()
+    {
+        var options = new CultureWayOptions { SupportedCultures = ["en"], DefaultCulture = "en" };
+        var source = Substitute.For<IReadOnlySource>();
+        source.GetDefaultsAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyList<Translation>>(
+            [.. options.SupportedCultures.Select(c => new Translation("Title", c, "Title " + c))]));
+        var cache = new TranslationCache();
+        var handler = new AddCultureHandler(
+            Substitute.For<IStore>(), options, Options.Create(new RequestLocalizationOptions()), cache, [source], new EditorWriteLock());
+
+        await handler.HandleAsync(new AddCulture("fr"), CancellationToken.None);
+
+        Assert.True(cache.TryGetValue("Title", "fr", out var value));
+        Assert.Equal("Title fr", value);
     }
 }

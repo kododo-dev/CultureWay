@@ -92,4 +92,26 @@ public class TranslationCacheTests
         Assert.Equal("pl", result.Culture);
         Assert.Equal("Tytuł", result.Value);
     }
+
+    [Fact]
+    public void TryGetValue_CultureInAnotherCase_ReturnsValue()
+    {
+        _cache.Load([new Translation("Hello", "pl-PL", "Cześć")]);
+
+        Assert.True(_cache.TryGetValue("Hello", "pl-pl", out var value));
+        Assert.Equal("Cześć", value);
+    }
+
+    [Fact]
+    public void TryGetValue_StoreValueWinsOverDefault_DefaultFillsTheRest()
+    {
+        _cache.Load([new Translation("Title", "en", "Custom")]);
+        _cache.LoadDefaults([new Translation("Title", "en", "From resx"), new Translation("Title", "pl", "Z resx")]);
+
+        Assert.True(_cache.TryGetValue("Title", "en", out var en));
+        Assert.Equal("Custom", en);
+        Assert.True(_cache.TryGetValue("Title", "pl", out var pl));
+        Assert.Equal("Z resx", pl);
+        Assert.Equal(2, _cache.GetAll().Count);
+    }
 }

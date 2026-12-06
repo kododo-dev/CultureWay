@@ -1,16 +1,25 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 
 namespace Kododo.CultureWay.Localization;
 
 /// <summary>
 /// Resolves keys from the translation cache. A localizer with a scope reads <c>{scope}.{name}</c> and, when
 /// <see cref="CultureWayOptions.FallBackToUnscopedKeys"/> is set, falls back to <c>{name}</c>.
+/// A value that is not a valid format string is returned as it is, so a translation such as <c>Hello {name}</c>
+/// saved in the editor does not break the page that shows it.
 /// </summary>
-internal sealed class CultureWayStringLocalizer(TranslationCache cache, CultureWayOptions options, string scope = "")
+internal sealed class CultureWayStringLocalizer(
+    TranslationCache cache,
+    CultureWayOptions options,
+    string scope = "",
+    ILogger? logger = null)
     : IStringLocalizer
 {
     private readonly string? _prefix = scope.Length > 0 ? scope + "." : null;
+    private readonly ConcurrentDictionary<string, byte> _invalidFormats = new(StringComparer.Ordinal);
 
     public LocalizedString this[string name]
     {
@@ -29,8 +38,23 @@ internal sealed class CultureWayStringLocalizer(TranslationCache cache, CultureW
         {
             var value = Resolve(name);
             return value is not null
-                ? new LocalizedString(name, string.Format(value, arguments))
-                : new LocalizedString(name, string.Format(name, arguments), resourceNotFound: true, searchedLocation: ScopedKey(name));
+                ? new LocalizedString(name, Format(name, value, arguments))
+                : new LocalizedString(name, Format(name, name, arguments), resourceNotFound: true, searchedLocation: ScopedKey(name));
+        }
+    }
+
+    private string Format(string name, string format, object[] arguments)
+    {
+        // Formatted even without arguments, so "{{" and "}}" become "{" and "}" as with string.Format.
+        try
+        {
+            return string.Format(CultureInfo.CurrentCulture, format, arguments);
+        }
+        catch (FormatException)
+        {
+            if (logger is not null && _invalidFormats.TryAdd(format, 0))
+                logger.LogWarning("The value of '{Key}' is not a valid format string and is shown without its arguments: {Value}", ScopedKey(name), format);
+            return format;
         }
     }
 
@@ -88,17 +112,6 @@ internal sealed class CultureWayStringLocalizer(TranslationCache cache, CultureW
         return null;
     }
 
-    private IEnumerable<string> GetCulturesToTry()
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        var current = CultureInfo.CurrentUICulture;
-        while (!string.IsNullOrEmpty(current.Name))
-        {
-            if (seen.Add(current.Name)) yield return current.Name;
-            current = current.Parent;
-        }
-
-        if (seen.Add(options.DefaultCulture)) yield return options.DefaultCulture;
-    }
+    // The user's culture and its parents, the neutral .resx file, then the default culture; each in the store first.
+    private IEnumerable<string> GetCulturesToTry() => FallbackCultures.For(CultureInfo.CurrentUICulture.Name, options.DefaultCulture);
 }

@@ -9,9 +9,8 @@ namespace Kododo.CultureWay.Core.Store;
 public interface IStore
 {
     /// <summary>
-    /// Called once at startup before the localizer is registered.
-    /// Use this to run schema migrations, warm up connections, or perform any
-    /// one-time initialisation required by the store.
+    /// Called once at startup by <c>InitializeCultureWayAsync</c>, before the translations are loaded.
+    /// Use it to create the schema or warm up connections.
     /// </summary>
     Task InitializeAsync(CancellationToken cancellationToken = default);
 
@@ -33,29 +32,56 @@ public interface IStore
     Task DeleteAsync(IReadOnlyCollection<(string Key, string Culture)> keys, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Deletes <paramref name="keysToDelete"/> and then writes <paramref name="translations"/>, as one change.
+    /// The default implementation calls <see cref="DeleteAsync"/> and <see cref="SetAsync"/>. Override it to do both
+    /// in one transaction.
+    /// </summary>
+    async Task SaveAsync(
+        IReadOnlyCollection<Translation> translations,
+        IReadOnlyCollection<(string Key, string Culture)> keysToDelete,
+        CancellationToken cancellationToken = default)
+    {
+        if (keysToDelete.Count > 0)
+            await DeleteAsync(keysToDelete, cancellationToken);
+        if (translations.Count > 0)
+            await SetAsync(translations, cancellationToken);
+    }
+
+    /// <summary>
     /// Returns culture codes that were added at runtime through the translation editor,
     /// in addition to the cultures configured via <c>CultureWayOptions.SupportedCultures</c>.
-    /// The default implementation returns an empty list — override to persist runtime-added cultures
-    /// so they survive an application restart.
+    /// The default implementation returns an empty list. Override it so cultures added at runtime
+    /// survive a restart.
     /// </summary>
     Task<IReadOnlyList<string>> GetSupportedCulturesAsync(CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<string>>([]);
 
     /// <summary>
     /// Persists a culture code added at runtime through the translation editor so it can be
-    /// restored by <see cref="GetSupportedCulturesAsync"/> after a restart.
+    /// restored by <see cref="GetSupportedCulturesAsync"/> after a restart. A store that remembers removed
+    /// cultures also forgets the removal of this code, so <see cref="GetRemovedCulturesAsync"/> no longer returns it.
     /// The default implementation is a no-op.
     /// </summary>
     Task AddSupportedCultureAsync(string culture, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 
     /// <summary>
-    /// Removes a culture code previously persisted by <see cref="AddSupportedCultureAsync"/>,
-    /// so it is no longer returned by <see cref="GetSupportedCulturesAsync"/>.
+    /// Removes a culture code deleted through the translation editor, so it is no longer returned by
+    /// <see cref="GetSupportedCulturesAsync"/>, and remembers it for <see cref="GetRemovedCulturesAsync"/>, so a culture
+    /// from the startup configuration stays deleted after a restart.
     /// Non-existent codes are silently ignored. The default implementation is a no-op.
     /// </summary>
     Task RemoveSupportedCultureAsync(string culture, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
+
+    /// <summary>
+    /// Returns culture codes deleted at runtime through the translation editor and not added again.
+    /// <c>InitializeCultureWayAsync</c> leaves them out of <c>CultureWayOptions.SupportedCultures</c>, except the
+    /// default culture. The default implementation returns an empty list, so a deleted culture that is in the startup
+    /// configuration comes back after a restart; override it together with <see cref="RemoveSupportedCultureAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetRemovedCulturesAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<string>>([]);
 
     /// <summary>
     /// Returns the default culture code persisted at runtime through the translation editor,

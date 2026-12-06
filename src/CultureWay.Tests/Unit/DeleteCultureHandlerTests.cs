@@ -2,6 +2,7 @@ using Kododo.CultureWay.Core.Model;
 using Kododo.CultureWay.Core.Store;
 using Kododo.CultureWay.Localization;
 using Kododo.CultureWay.UI.API.DeleteCulture;
+using Kododo.CultureWay.UI;
 using Kododo.Reiho.AspNetCore.API;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,7 +18,7 @@ public class DeleteCultureHandlerTests
         IStore store,
         CultureWayOptions options,
         RequestLocalizationOptions? requestLocalizationOptions = null)
-        => new(store, new TranslationCache(), options, Options.Create(requestLocalizationOptions ?? new RequestLocalizationOptions()));
+        => new(store, new TranslationCache(), options, Options.Create(requestLocalizationOptions ?? new RequestLocalizationOptions()), [], new EditorWriteLock());
 
     [Fact]
     public async Task Handle_ExistingNonDefaultCulture_RemovesFromOptions()

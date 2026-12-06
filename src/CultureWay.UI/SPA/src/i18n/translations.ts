@@ -1,13 +1,34 @@
 export interface Translations {
-  appTitle: string;
-  loading: string;
+  more: string;
+  expand: string;
+  collapse: string;
+  tryAgain: string;
+  loadError: string;
+  requestFailed: string;
+  select: string;
+  selectAll: string;
+  toDelete: string;
+  toReset: string;
+  changed: string;
+  nothingFound: string;
+  nothingFoundText: string;
+  noTranslationsText: string;
+  typeToConfirm: string;
+  defaultCannotBeDeleted: string;
+  upTo: string;
   save: string;
   saving: string;
   saved: string;
+  saveConflict: string;
+  conflictTheirs: string;
+  useTheirs: string;
+  clearedRestoresDefault: string;
+  defaultCannotBeCleared: string;
+  restoreDefault: string;
+  inheritedFrom: (source: string) => string;
+  neutralFile: string;
+  useInherited: string;
   addKey: string;
-  deleteKey: string;
-  resetToDefault: string;
-  resetToDefaultConfirm: string;
   newKeyLabel: string;
   newKeyPlaceholder: string;
   namespaceLabel: string;
@@ -16,18 +37,26 @@ export interface Translations {
   duplicateKey: string;
   key: string;
   noTranslations: string;
-  switchToLight: string;
-  switchToDark: string;
   errors: string;
-  confirmDelete: string;
   unsavedChanges: string;
   searchPlaceholder: string;
   clearFilter: string;
   allNamespaces: string;
-  rootNamespace: string;
   namespaces: string;
+  collapseAll: string;
+  keyCount: (n: number) => string;
+  missingCount: (n: number) => string;
+  missingShort: (n: number) => string;
+  complete: string;
+  missingValue: string;
+  onlyMissing: string;
+  noMissing: string;
+  noMissingText: string;
+  showAllKeys: string;
+  copyKey: string;
+  keyCopied: string;
+  rootNamespace: string;
   cancel: string;
-  add: string;
   discard: string;
   selected: string;
   deleteSelected: string;
@@ -40,22 +69,14 @@ export interface Translations {
   cultureCodeLabel: string;
   cultureCodePlaceholder: string;
   duplicateLanguage: string;
-  invalidCultureCode: string;
   deleteLanguage: string;
   hideLanguage: string;
   showLanguage: string;
   confirmDeleteLanguage: string;
   manageLanguages: string;
-  languagesListTitle: string;
   setAsDefault: string;
   defaultLanguage: string;
-  addNewLanguage: string;
   close: string;
-  signOut: string;
-  sessionExpiredTitle: string;
-  sessionExpiredBody: string;
-  sessionExpiredContinue: string;
-  signInAgain: string;
   importExport: string;
   exportTab: string;
   importTab: string;
@@ -85,6 +106,8 @@ export interface Translations {
   importApply: string;
   importDone: string;
   importSaveFirst: string;
+  languagesSaveFirst: string;
+  emptyKeyPart: string;
   fileTooLarge: string;
   andMore: string;
   skippedTitle: string;
@@ -93,15 +116,36 @@ export interface Translations {
 }
 
 export const en: Translations = {
-  appTitle: 'Translations',
-  loading: 'Loading...',
+  more: 'More',
+  expand: 'Expand',
+  collapse: 'Collapse',
+  tryAgain: 'Try again',
+  loadError: 'Could not load the translations.',
+  requestFailed: 'It did not work. Please try again.',
+  select: 'Select',
+  selectAll: 'Select all',
+  toDelete: 'To be deleted',
+  toReset: 'Back to default',
+  changed: 'Changed',
+  nothingFound: 'Nothing found',
+  nothingFoundText: 'Try another word or clear the search.',
+  noTranslationsText: 'Add the first key, or import a file.',
+  typeToConfirm: 'To confirm, type',
+  defaultCannotBeDeleted: 'The default language cannot be deleted',
+  upTo: 'up to',
   save: 'Save',
   saving: 'Saving...',
   saved: 'Saved',
+  saveConflict: 'Someone else changed some of these translations in the meantime, so nothing was saved. Their changes are loaded and yours are kept. Check the marked fields and save again.',
+  conflictTheirs: 'Saved by someone else',
+  useTheirs: 'Use this value',
+  clearedRestoresDefault: 'Saving brings back the default value.',
+  defaultCannotBeCleared: 'The default value cannot be removed. Type another one to replace it.',
+  restoreDefault: 'Restore',
+  inheritedFrom: (source: string) => `Not translated. Shows the text from ${source}.`,
+  neutralFile: 'the .resx file without a language',
+  useInherited: 'Use this text',
   addKey: 'Add key',
-  deleteKey: 'Delete key',
-  resetToDefault: 'Reset to default',
-  resetToDefaultConfirm: 'Remove override and restore the default value?',
   newKeyLabel: 'Key name',
   newKeyPlaceholder: 'e.g. Validation.Required',
   namespaceLabel: 'Namespace',
@@ -109,47 +153,47 @@ export const en: Translations = {
   namespaceWillBeCreated: 'This namespace will be created',
   duplicateKey: 'This key already exists',
   key: 'Key',
-  noTranslations: 'No translations yet. Add your first key.',
-  switchToLight: 'Switch to light mode',
-  switchToDark: 'Switch to dark mode',
+  noTranslations: 'No translations',
   errors: 'Errors',
-  confirmDelete: 'Delete this key for all cultures?',
-  unsavedChanges: 'unsaved',
-  searchPlaceholder: 'Search keys and values…',
-  clearFilter: 'Clear',
-  allNamespaces: 'All',
-  rootNamespace: '(root)',
+  unsavedChanges: 'Unsaved changes',
+  searchPlaceholder: 'Search keys and values',
+  clearFilter: 'Clear the search',
+  allNamespaces: 'All translations',
   namespaces: 'Namespaces',
+  collapseAll: 'Collapse all',
+  keyCount: (n: number) => n === 1 ? '1 key' : `${n} keys`,
+  missingCount: (n: number) => `missing translations: ${n}`,
+  missingShort: (n: number) => `missing ${n}`,
+  complete: 'complete',
+  missingValue: 'missing',
+  onlyMissing: 'Only missing',
+  noMissing: 'Nothing is missing',
+  noMissingText: 'Every key here has a value in each shown language.',
+  showAllKeys: 'Show all keys',
+  copyKey: 'Copy the full key',
+  keyCopied: 'Key copied',
+  rootNamespace: 'Without a namespace',
   cancel: 'Cancel',
-  add: 'Add',
   discard: 'Discard',
-  selected: 'selected',
-  deleteSelected: 'Delete',
-  resetSelected: 'Reset to default',
-  restoreSelected: 'Restore',
+  selected: 'Selected',
+  deleteSelected: 'Delete keys',
+  resetSelected: 'Back to default',
+  restoreSelected: 'Undo',
   clearSelection: 'Clear selection',
-  confirmDeleteSelected: 'Delete the selected keys for all cultures?',
-  confirmResetSelected: 'Remove overrides and restore default values for the selected keys?',
+  confirmDeleteSelected: 'The selected keys will be deleted in every language when you save.',
+  confirmResetSelected: 'The selected keys will get their default values back when you save.',
   addLanguage: 'Add language',
-  cultureCodeLabel: 'Culture code',
+  cultureCodeLabel: 'Language code',
   cultureCodePlaceholder: 'e.g. fr, es-ES',
-  duplicateLanguage: 'This language is already supported',
-  invalidCultureCode: 'Enter a valid culture code (e.g. en, pl, fr-CA)',
+  duplicateLanguage: 'This language is already here',
   deleteLanguage: 'Delete language',
   hideLanguage: 'Hide in editor',
   showLanguage: 'Show in editor',
-  confirmDeleteLanguage: 'Delete this language and all its translations?',
-  manageLanguages: 'Manage languages',
-  languagesListTitle: 'Languages',
+  confirmDeleteLanguage: 'The language and all its translations will be deleted at once. This cannot be undone.',
+  manageLanguages: 'Languages',
   setAsDefault: 'Set as default',
   defaultLanguage: 'Default',
-  addNewLanguage: 'Add new language',
   close: 'Close',
-  signOut: 'Sign out',
-  sessionExpiredTitle: 'Session expired',
-  sessionExpiredBody: 'You have been signed out. Sign in again in a new tab, then come back here. Your unsaved changes are kept on this page.',
-  sessionExpiredContinue: 'Continue',
-  signInAgain: 'Sign in in a new tab',
   importExport: 'Import / export',
   exportTab: 'Export',
   importTab: 'Import',
@@ -179,6 +223,8 @@ export const en: Translations = {
   importApply: 'Import',
   importDone: 'Imported',
   importSaveFirst: 'Save or discard your changes before importing.',
+  languagesSaveFirst: 'Save or discard your changes before adding, deleting or choosing the default language.',
+  emptyKeyPart: 'Each part of the key between dots needs a name',
   fileTooLarge: 'The file is larger than',
   andMore: 'more',
   skippedTitle: 'Skipped',
@@ -187,63 +233,84 @@ export const en: Translations = {
 };
 
 export const pl: Translations = {
-  appTitle: 'Translations',
-  loading: 'Ładowanie...',
+  more: 'Więcej',
+  expand: 'Rozwiń',
+  collapse: 'Zwiń',
+  tryAgain: 'Spróbuj ponownie',
+  loadError: 'Nie udało się wczytać tłumaczeń.',
+  requestFailed: 'Nie udało się. Spróbuj ponownie.',
+  select: 'Zaznacz',
+  selectAll: 'Zaznacz wszystkie',
+  toDelete: 'Do usunięcia',
+  toReset: 'Powrót do domyślnej',
+  changed: 'Zmienione',
+  nothingFound: 'Nic nie znaleziono',
+  nothingFoundText: 'Wpisz inne słowo albo wyczyść wyszukiwanie.',
+  noTranslationsText: 'Dodaj pierwszy klucz albo zaimportuj plik.',
+  typeToConfirm: 'Aby potwierdzić, wpisz',
+  defaultCannotBeDeleted: 'Języka domyślnego nie można usunąć',
+  upTo: 'do',
   save: 'Zapisz',
   saving: 'Zapisywanie...',
   saved: 'Zapisano',
+  saveConflict: 'Ktoś inny zmienił w międzyczasie część tych tłumaczeń, więc nic nie zapisano. Wczytano jego zmiany, a Twoje zostały zachowane. Sprawdź oznaczone pola i zapisz ponownie.',
+  conflictTheirs: 'Zapisane przez kogoś innego',
+  useTheirs: 'Użyj tej wartości',
+  clearedRestoresDefault: 'Po zapisaniu wróci wartość domyślna.',
+  defaultCannotBeCleared: 'Wartości domyślnej nie można usunąć. Wpisz inną, aby ją zastąpić.',
+  restoreDefault: 'Przywróć',
+  inheritedFrom: (source: string) => `Brak tłumaczenia. Widać tekst z: ${source}.`,
+  neutralFile: 'plik .resx bez języka',
+  useInherited: 'Użyj tego tekstu',
   addKey: 'Dodaj klucz',
-  deleteKey: 'Usuń klucz',
-  resetToDefault: 'Przywróć domyślną',
-  resetToDefaultConfirm: 'Usunąć nadpisanie i przywrócić wartość domyślną?',
   newKeyLabel: 'Nazwa klucza',
   newKeyPlaceholder: 'np. Walidacja.Wymagane',
-  namespaceLabel: 'Namespace',
+  namespaceLabel: 'Przestrzeń nazw',
   namespacePlaceholder: 'np. Walidacja',
-  namespaceWillBeCreated: 'Ten namespace zostanie utworzony',
+  namespaceWillBeCreated: 'Ta przestrzeń nazw zostanie utworzona',
   duplicateKey: 'Ten klucz już istnieje',
   key: 'Klucz',
-  noTranslations: 'Brak tłumaczeń. Dodaj pierwszy klucz.',
-  switchToLight: 'Tryb jasny',
-  switchToDark: 'Tryb ciemny',
+  noTranslations: 'Brak tłumaczeń',
   errors: 'Błędy',
-  confirmDelete: 'Usunąć klucz we wszystkich kulturach?',
-  unsavedChanges: 'niezapisane',
-  searchPlaceholder: 'Szukaj kluczy i wartości…',
-  clearFilter: 'Wyczyść',
-  allNamespaces: 'Wszystkie',
-  rootNamespace: '(root)',
+  unsavedChanges: 'Niezapisane zmiany',
+  searchPlaceholder: 'Szukaj kluczy i wartości',
+  clearFilter: 'Wyczyść wyszukiwanie',
+  allNamespaces: 'Wszystkie tłumaczenia',
   namespaces: 'Przestrzenie nazw',
+  collapseAll: 'Zwiń wszystko',
+  keyCount: (n: number) => `kluczy: ${n}`,
+  missingCount: (n: number) => `brakujące tłumaczenia: ${n}`,
+  missingShort: (n: number) => `brak ${n}`,
+  complete: 'komplet',
+  missingValue: 'brak',
+  onlyMissing: 'Tylko brakujące',
+  noMissing: 'Niczego nie brakuje',
+  noMissingText: 'Każdy klucz tutaj ma wartość w każdym pokazanym języku.',
+  showAllKeys: 'Pokaż wszystkie klucze',
+  copyKey: 'Kopiuj pełny klucz',
+  keyCopied: 'Skopiowano klucz',
+  rootNamespace: 'Bez przestrzeni nazw',
   cancel: 'Anuluj',
-  add: 'Dodaj',
   discard: 'Odrzuć',
-  selected: 'zaznaczono',
-  deleteSelected: 'Usuń',
+  selected: 'Zaznaczone',
+  deleteSelected: 'Usuń klucze',
   resetSelected: 'Przywróć domyślne',
   restoreSelected: 'Cofnij',
   clearSelection: 'Wyczyść zaznaczenie',
-  confirmDeleteSelected: 'Usunąć zaznaczone klucze we wszystkich kulturach?',
-  confirmResetSelected: 'Usunąć nadpisania i przywrócić wartości domyślne dla zaznaczonych kluczy?',
+  confirmDeleteSelected: 'Po zapisaniu zaznaczone klucze znikną we wszystkich językach.',
+  confirmResetSelected: 'Po zapisaniu zaznaczone klucze wrócą do wartości domyślnych.',
   addLanguage: 'Dodaj język',
-  cultureCodeLabel: 'Kod kultury',
+  cultureCodeLabel: 'Kod języka',
   cultureCodePlaceholder: 'np. fr, es-ES',
-  duplicateLanguage: 'Ten język jest już wspierany',
-  invalidCultureCode: 'Podaj poprawny kod kultury (np. en, pl, fr-CA)',
+  duplicateLanguage: 'Ten język już jest na liście',
   deleteLanguage: 'Usuń język',
   hideLanguage: 'Ukryj w edytorze',
   showLanguage: 'Pokaż w edytorze',
-  confirmDeleteLanguage: 'Usunąć ten język i wszystkie jego tłumaczenia?',
-  manageLanguages: 'Zarządzaj językami',
-  languagesListTitle: 'Języki',
+  confirmDeleteLanguage: 'Język i wszystkie jego tłumaczenia znikną od razu. Tego nie można cofnąć.',
+  manageLanguages: 'Języki',
   setAsDefault: 'Ustaw jako domyślny',
   defaultLanguage: 'Domyślny',
-  addNewLanguage: 'Dodaj nowy język',
   close: 'Zamknij',
-  signOut: 'Wyloguj',
-  sessionExpiredTitle: 'Sesja wygasła',
-  sessionExpiredBody: 'Sesja się zakończyła. Zaloguj się ponownie w nowej karcie i wróć tutaj. Niezapisane zmiany zostają na tej stronie.',
-  sessionExpiredContinue: 'Kontynuuj',
-  signInAgain: 'Zaloguj w nowej karcie',
   importExport: 'Import / eksport',
   exportTab: 'Eksport',
   importTab: 'Import',
@@ -273,6 +340,8 @@ export const pl: Translations = {
   importApply: 'Importuj',
   importDone: 'Zaimportowano',
   importSaveFirst: 'Zapisz lub odrzuć zmiany przed importem.',
+  languagesSaveFirst: 'Zapisz lub odrzuć zmiany przed dodaniem, usunięciem lub wyborem domyślnego języka.',
+  emptyKeyPart: 'Każda część klucza między kropkami musi mieć nazwę',
   fileTooLarge: 'Plik jest większy niż',
   andMore: 'więcej',
   skippedTitle: 'Pominięte',
