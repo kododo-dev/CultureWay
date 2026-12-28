@@ -30,21 +30,18 @@ internal sealed class DeleteCultureHandler(
             if (options.SupportedCultures.Length <= 1)
                 throw RequestException.Conflict("At least one culture must remain.");
 
-            var all = await store.GetAllAsync(cancellationToken);
-            var keysToDelete = all
-                .Where(t => string.Equals(t.Culture, match, StringComparison.OrdinalIgnoreCase))
-                .Select(t => (t.Key, t.Culture))
-                .ToArray();
-
-            // The translations go before the culture, so a failure leaves a culture that can be deleted again.
-            if (keysToDelete.Length > 0)
-                await store.DeleteAsync(keysToDelete, cancellationToken);
-            await store.RemoveSupportedCultureAsync(match, cancellationToken);
-
-            options.SupportedCultures = [.. options.SupportedCultures.Where(c => c != match)];
-            cache.Load(all.Where(t => !string.Equals(t.Culture, match, StringComparison.OrdinalIgnoreCase)));
+            try
+            {
+                await store.DeleteCultureAsync(match, cancellationToken);
+                options.SupportedCultures = [.. options.SupportedCultures.Where(c => c != match)];
+                RequestLocalizationSync.Remove(requestLocalizationOptions.Value, match);
+            }
+            finally
+            {
+                // A custom store may have written part of the change before failing.
+                cache.Load(await store.GetAllAsync(CancellationToken.None));
+            }
             await cache.LoadDefaultsAsync(readOnlySources, CancellationToken.None);
-            RequestLocalizationSync.Remove(requestLocalizationOptions.Value, match);
         }
     }
 }

@@ -22,6 +22,30 @@ public class StoreTests : IAsyncLifetime
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
+    public async Task DeleteCultureRollsBackWhenRemovalMarkerFails()
+    {
+        await _store.AddSupportedCultureAsync("fr");
+        await _store.SetAsync([new Translation("Hello", "fr", "Bonjour")]);
+        await using var conn = new Npgsql.NpgsqlConnection(_fixture.ConnectionString);
+        await conn.OpenAsync();
+        await using var constraint = new Npgsql.NpgsqlCommand(
+            "ALTER TABLE cultureway.removed_cultures ADD CONSTRAINT reject_fr CHECK (code <> 'fr')", conn);
+        await constraint.ExecuteNonQueryAsync();
+        try
+        {
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() => _store.DeleteCultureAsync("fr"));
+            var reopened = new Store(_fixture.ConnectionString);
+            Assert.Contains("fr", await reopened.GetSupportedCulturesAsync());
+            Assert.Equal("Bonjour", Assert.Single(await reopened.GetAllAsync()).Value);
+        }
+        finally
+        {
+            constraint.CommandText = "ALTER TABLE cultureway.removed_cultures DROP CONSTRAINT reject_fr";
+            await constraint.ExecuteNonQueryAsync();
+        }
+    }
+
+    [Fact]
     public async Task InitializeAsync_CreatesSchemaAndTable()
     {
         await _store.SetAsync([new Translation("probe", "en", "ok")]);

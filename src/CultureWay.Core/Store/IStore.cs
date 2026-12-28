@@ -66,6 +66,27 @@ public interface IStore
         => Task.CompletedTask;
 
     /// <summary>
+    /// Removes a culture and its translations. Transactional stores should override this operation.
+    /// </summary>
+    async Task DeleteCultureAsync(string culture, CancellationToken cancellationToken = default)
+    {
+        var rows = (await GetAllAsync(cancellationToken))
+            .Where(t => string.Equals(t.Culture, culture, StringComparison.OrdinalIgnoreCase)).ToArray();
+        try
+        {
+            if (rows.Length > 0)
+                await DeleteAsync(rows.Select(t => (t.Key, t.Culture)).ToArray(), cancellationToken);
+            await RemoveSupportedCultureAsync(culture, cancellationToken);
+        }
+        catch
+        {
+            // Best effort for stores without transactions, even if the request was cancelled.
+            if (rows.Length > 0) await SetAsync(rows, CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Removes a culture code deleted through the translation editor, so it is no longer returned by
     /// <see cref="GetSupportedCulturesAsync"/>, and remembers it for <see cref="GetRemovedCulturesAsync"/>, so a culture
     /// from the startup configuration stays deleted after a restart.

@@ -54,27 +54,55 @@ public class DeleteCultureHandlerTests
 
         await handler.HandleAsync(new DeleteCulture("fr"), CancellationToken.None);
 
-        await store.Received(1).RemoveSupportedCultureAsync("fr", Arg.Any<CancellationToken>());
+        await store.Received(1).DeleteCultureAsync("fr", Arg.Any<CancellationToken>());
+    }
+
+    private sealed class FailingStore : IStore
+    {
+        public List<Translation> Rows { get; } = [new("Hello", "en", "Hello"), new("Hello", "fr", "Bonjour")];
+        public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<IReadOnlyList<Translation>> GetAllAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Translation>>([.. Rows]);
+        public Task DeleteAsync(IReadOnlyCollection<(string Key, string Culture)> keys, CancellationToken cancellationToken)
+        {
+            Rows.RemoveAll(t => keys.Contains((t.Key, t.Culture)));
+            return Task.CompletedTask;
+        }
+        public Task SetAsync(IReadOnlyCollection<Translation> translations, CancellationToken cancellationToken)
+        {
+            Rows.AddRange(translations);
+            return Task.CompletedTask;
+        }
+        public Task RemoveSupportedCultureAsync(string culture, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException();
     }
 
     [Fact]
-    public async Task Handle_ExistingCulture_DeletesItsTranslations()
+    public async Task NonTransactionalStoreRestoresTranslationsOnFailure()
+    {
+        var store = new FailingStore();
+        var options = new CultureWayOptions { SupportedCultures = ["en", "fr"], DefaultCulture = "en" };
+        var handler = CreateHandler(store, options);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(new DeleteCulture("fr"), CancellationToken.None));
+        Assert.Equal(["Hello", "Bonjour"], store.Rows.Select(t => t.Value));
+        Assert.Contains("fr", options.SupportedCultures);
+    }
+
+    [Fact]
+    public async Task FailedDeleteRefreshesCacheAndKeepsCultureActive()
     {
         var options = new CultureWayOptions { SupportedCultures = ["en", "fr"], DefaultCulture = "en" };
         var store = Substitute.For<IStore>();
-        store.GetAllAsync().Returns(new List<Translation>
-        {
-            new("Hello", "en", "Hello"),
-            new("Hello", "fr", "Bonjour"),
-        });
-        var handler = CreateHandler(store, options);
+        store.GetAllAsync().Returns([new Translation("Hello", "fr", "Bonjour")]);
+        store.DeleteCultureAsync("fr").Returns(Task.FromException(new InvalidOperationException()));
+        var cache = new TranslationCache();
+        var handler = new DeleteCultureHandler(store, cache, options, Options.Create(new RequestLocalizationOptions()), [], new EditorWriteLock());
 
-        await handler.HandleAsync(new DeleteCulture("fr"), CancellationToken.None);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(new DeleteCulture("fr"), CancellationToken.None));
 
-        await store.Received(1).DeleteAsync(
-            Arg.Is<IReadOnlyCollection<(string Key, string Culture)>>(k =>
-                k.Count == 1 && k.Any(x => x.Key == "Hello" && x.Culture == "fr")),
-            Arg.Any<CancellationToken>());
+        Assert.Contains("fr", options.SupportedCultures);
+        Assert.True(cache.TryGetValue("Hello", "fr", out var value));
+        Assert.Equal("Bonjour", value);
     }
 
     [Fact]
@@ -149,6 +177,6 @@ public class DeleteCultureHandlerTests
 
         await Assert.ThrowsAsync<RequestException>(() => handler.HandleAsync(new DeleteCulture("de"), CancellationToken.None));
 
-        await store.DidNotReceive().RemoveSupportedCultureAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await store.DidNotReceive().DeleteCultureAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 }

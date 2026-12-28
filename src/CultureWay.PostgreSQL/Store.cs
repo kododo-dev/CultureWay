@@ -146,19 +146,37 @@ internal sealed class Store(string connectionString) : IStore
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task DeleteCultureAsync(string culture, CancellationToken cancellationToken = default)
+    {
+        await using var conn = await OpenAsync(cancellationToken);
+        await using var tx = await conn.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            $"DELETE FROM {Schema}.{Table} WHERE lower(culture) = lower(@code)", conn, tx);
+        cmd.Parameters.AddWithValue("code", culture);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        await RemoveSupportedCultureAsync(conn, tx, culture, cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+    }
+
     public async Task RemoveSupportedCultureAsync(string culture, CancellationToken cancellationToken = default)
     {
         await using var conn = await OpenAsync(cancellationToken);
+        await RemoveSupportedCultureAsync(conn, null, culture, cancellationToken);
+    }
+
+    private static async Task RemoveSupportedCultureAsync(
+        NpgsqlConnection conn, NpgsqlTransaction? tx, string culture, CancellationToken cancellationToken)
+    {
 
         var sql = $"""
-                   DELETE FROM {Schema}.{CulturesTable} WHERE code = @code;
+                   DELETE FROM {Schema}.{CulturesTable} WHERE lower(code) = lower(@code);
 
                    INSERT INTO {Schema}.{RemovedCulturesTable} (code)
                    VALUES (@code)
                    ON CONFLICT (code) DO NOTHING;
                    """;
 
-        await using var cmd = new NpgsqlCommand(sql, conn);
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
         cmd.Parameters.AddWithValue("code", culture);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
